@@ -1,13 +1,12 @@
-import { execFile } from 'node:child_process';
 import { lstat, mkdir, readFile, readdir, realpath, rmdir, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { promisify } from 'node:util';
 import { suggestedBranchNameFor } from './branch-conventions.js';
 import { commitTypeForTaskType } from './commit-conventions.js';
+import { fail } from './errors.js';
 import { assertSafePath, readTextIfExists, validateRelativePath } from './files.js';
+import { runGit } from './git.js';
 import type { ProjectMetadata } from './types.js';
 
-const execFileAsync = promisify(execFile);
 const LOCAL_DIRECTORY = '.tiller/local';
 
 export interface TaskWorktreeEntry {
@@ -32,13 +31,8 @@ export interface TaskWorktreeCleanup {
   warnings: string[];
 }
 
-interface GitResult { ok: boolean; stdout: string; stderr: string; unavailable: boolean }
 interface RepositorySource { source: string; sourceRelative: string; label: string }
 interface CreatedWorktree extends RepositorySource { target: string; targetRelative: string }
-
-function fail(code: string, message: string): never {
-  throw Object.assign(new Error(message), { code });
-}
 
 function relativePath(...parts: string[]): string {
   return parts.join('/').replace(/\/+/gu, '/');
@@ -75,24 +69,6 @@ function isWithin(relative: string, parent: string): boolean {
 function isWithinPath(target: string, parent: string): boolean {
   const relative = path.relative(parent, target);
   return relative === '' || (relative !== '..' && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative));
-}
-
-async function runGit(root: string, args: string[]): Promise<GitResult> {
-  try {
-    const result = await execFileAsync('git', args, {
-      cwd: root, encoding: 'utf8', maxBuffer: 16 * 1024 * 1024,
-      env: { ...process.env, LC_ALL: 'C' },
-    });
-    return { ok: true, stdout: result.stdout, stderr: result.stderr, unavailable: false };
-  } catch (error) {
-    const item = error as { stdout?: string; stderr?: string; code?: string | number | null };
-    return {
-      ok: false,
-      stdout: item.stdout ?? '',
-      stderr: item.stderr ?? (error as Error).message,
-      unavailable: item.code === 'ENOENT',
-    };
-  }
 }
 
 async function assertRepository(root: string, sourceRelative: string, label: string): Promise<{ source: string; head: string }> {

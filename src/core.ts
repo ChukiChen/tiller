@@ -1,12 +1,11 @@
 import { createHash } from 'node:crypto';
-import { execFile } from 'node:child_process';
 import { lstat, mkdir, readFile, readdir, realpath } from 'node:fs/promises';
 import path from 'node:path';
-import { promisify } from 'node:util';
 import {
   applyChanges, assertSafePath, hasPendingTransaction, readTextIfExists, readTextInputs,
   recoverChanges, validateRelativePath, withProjectLock,
 } from './files.js';
+import { runGit } from './git.js';
 import type {
   FileChange, InitializeOptions, ProjectInspection, ProjectMetadata, ProjectMode, ProjectPlatform,
   RepositoryRecord,
@@ -45,7 +44,6 @@ export const INDEX_END = '<!-- tiller:index:end -->';
 export const IGNORE_START = '# tiller:local:start';
 export const IGNORE_END = '# tiller:local:end';
 const EOL_EQUIVALENT_MANAGED = new Set([...REQUIRED_MANAGED, GITLAB_TEMPLATE]);
-const execFileAsync = promisify(execFile);
 
 type DetectedRunner = 'junit-maven' | 'junit-gradle' | 'pytest';
 
@@ -193,18 +191,22 @@ async function checkRepository(root: string, repository: string, relative: strin
   // A parent Git process must not redirect verification to a different repository.
   let topLevel: string;
   let commonDir: string;
+  const result = await runGit(target, ['rev-parse', '--path-format=absolute', '--show-toplevel', '--git-common-dir'], {
+    env: gitEnvironment(),
+    timeout: 10_000,
+  });
+  if (!result.ok) {
+    if (result.unavailable) {
+      throw new Error(`无法验证已有仓库 ${repository}：需要可用的 Git 命令。`);
+    }
+    throw new Error(`目录不是可验证的 Git 工作副本：${repository}；${result.stderr.trim() || 'git 执行失败'}`);
+  }
   try {
-    const result = await execFileAsync('git', ['rev-parse', '--path-format=absolute', '--show-toplevel', '--git-common-dir'], {
-      cwd: target, env: gitEnvironment(), windowsHide: true, timeout: 10000,
-    });
     const parts = result.stdout.trim().split(/\r?\n/u);
     if (parts.length !== 2) throw new Error('Git 身份输出无效。');
     topLevel = await realpath(parts[0]!);
     commonDir = await realpath(parts[1]!);
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
-      throw new Error(`无法验证已有仓库 ${repository}：需要可用的 Git 命令。`);
-    }
     throw new Error(`目录不是可验证的 Git 工作副本：${repository}；${(error as Error).message}`);
   }
   const expected = await realpath(target);

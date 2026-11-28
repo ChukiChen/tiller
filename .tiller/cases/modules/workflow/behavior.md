@@ -2707,3 +2707,51 @@ task.md 字节不变，工作区无新增脏改；结果只从输出返回
 ### 预期结果
 
 新记录从 run-6 递增；PR 只把当前通过标为当前有效，历史 failed 不混入
+
+## CASE-363 Windows 下任务发现、resume 与 doctor 使用 POSIX 相对路径
+
+- 类型：behavior
+- 优先级：high
+- 模块：workflow
+- 关联 AC：AC-1
+- 需求：`.tiller/specs/modules/workflow/code-quality-refactor.md`
+
+### 前置条件
+
+- 工程存在活跃任务 worktree 记录
+
+### 步骤
+
+1. 在 Windows 或模拟分隔符环境下执行 discoverTaskIds、resume 与 doctor
+
+### 输入
+
+- 位于 .tiller/local/<id>/worktrees 下的任务记录路径
+
+### 预期结果
+
+返回 POSIX 相对路径且不触发不安全的相对路径错误
+
+## CASE-367 代码质量优化全量校验与测试契约同步通过
+
+- 类型：behavior
+- 优先级：medium
+- 模块：workflow
+- 关联 AC：AC-5
+- 需求：`.tiller/specs/modules/workflow/code-quality-refactor.md`
+
+### 前置条件
+
+- 重构实现与新增回归测试已就位
+
+### 步骤
+
+1. 执行 lint、typecheck、build 与全量测试套件
+
+### 输入
+
+- 任务 worktree 完整源码与测试套件
+
+### 预期结果
+
+所有静态检查、构建与测试套件均零失败通过

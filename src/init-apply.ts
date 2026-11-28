@@ -1,5 +1,6 @@
 import path from 'node:path';
 import { readProjectMetadata } from './core.js';
+import { fail } from './errors.js';
 import { closeFlow } from './flow.js';
 import { markInitBaselineMerged, type InitBaselineResult } from './init-baseline.js';
 import {
@@ -17,10 +18,6 @@ export interface InitApplyResult {
   close: Awaited<ReturnType<typeof closeFlow>>;
   fastForward: FastForwardResult;
   next: string;
-}
-
-function fail(code: string, message: string): never {
-  throw Object.assign(new Error(message), { code });
 }
 
 /** Complete an explicitly requested init delivery, stopping at the first failed step. */

@@ -1,12 +1,12 @@
-import { execFile } from 'node:child_process';
 import { readdir } from 'node:fs/promises';
 import path from 'node:path';
-import { promisify } from 'node:util';
 import { branchDescriptionForTask, currentBranch, normalizeBranchSlug, suggestedBranchNameFor } from './branch-conventions.js';
 import { commitSubjectIssue, commitTypeForTaskType, taskCommits, type CommitType, type TaskCommit } from './commit-conventions.js';
 import { readProjectMetadata } from './core.js';
+import { fail } from './errors.js';
 import { closeFlow, inspectFlow, readTask, taskStage } from './flow.js';
 import type { FlowTask } from './flow.js';
+import { runGit } from './git.js';
 import { isInitBaselineId, markInitBaselineMerged } from './init-baseline.js';
 import {
   createMergeRequest, createPullRequest, findOpenIntegration, mergeMergeRequest, mergePullRequest, platformToken, pushBranch,
@@ -16,7 +16,6 @@ import type { MergeRequestResult, OpenIntegration, PlatformRepository, PullReque
 import { resolveTaskCheckout } from './project-root.js';
 import { taskBranchName } from './task-worktrees.js';
 
-const execFileAsync = promisify(execFile);
 const TASK_HEADINGS = ['关联任务', '变更内容', '验收条件', '验证结果', '影响与风险'] as const;
 const IMPACT_PLACEHOLDER = '待补充：任务设计未单列“影响与风险”，请人工补充。';
 
@@ -60,10 +59,6 @@ export interface MergeResult {
   close: Awaited<ReturnType<typeof closeFlow>>;
   warnings?: string[];
   next: string;
-}
-
-function fail(code: string, message: string): never {
-  throw Object.assign(new Error(message), { code });
 }
 
 async function mergeTarget(taskRoot: string, id: string): Promise<{ branch: string; init: boolean }> {
@@ -153,19 +148,6 @@ function scopeCovers(scope: string[], relative: string): boolean {
   return scope.some(value => value === '.' || relative === value || relative.startsWith(`${value}/`));
 }
 
-async function git(root: string, args: string[]): Promise<{ ok: boolean; stdout: string; stderr: string }> {
-  try {
-    const result = await execFileAsync('git', args, {
-      cwd: root, encoding: 'utf8', maxBuffer: 16 * 1024 * 1024,
-      env: { ...process.env, LC_ALL: 'C' },
-    });
-    return { ok: true, stdout: result.stdout, stderr: result.stderr };
-  } catch (error) {
-    const item = error as { stdout?: string; stderr?: string };
-    return { ok: false, stdout: item.stdout ?? '', stderr: item.stderr ?? (error as Error).message };
-  }
-}
-
 function taskRecordPath(relative: string, task: FlowTask): boolean {
   const directory = `.tiller/task/${task.meta.id}`;
   if (relative === directory || relative.startsWith(`${directory}/`)) return true;
@@ -175,13 +157,13 @@ function taskRecordPath(relative: string, task: FlowTask): boolean {
 
 async function uncommittedTaskRecords(root: string, task: FlowTask): Promise<{ paths: string[]; warning?: string }> {
   if (task.meta.base === 'no-git') return { paths: [] };
-  const repository = await git(root, ['rev-parse', '--is-inside-work-tree']);
+  const repository = await runGit(root, ['rev-parse', '--is-inside-work-tree']);
   if (!repository.ok || repository.stdout.trim() !== 'true') {
     return { paths: [], warning: '无法读取任务记录的未提交改动，已跳过 pr 任务记录门禁。' };
   }
   const recordPaths = [`.tiller/task/${task.meta.id}`, '.tiller/cases', '.tiller/specs'];
-  const tracked = await git(root, ['diff', '--name-only', '-z', 'HEAD', '--', ...recordPaths]);
-  const untracked = await git(root, ['ls-files', '-z', '--others', '--exclude-standard', '--', ...recordPaths]);
+  const tracked = await runGit(root, ['diff', '--name-only', '-z', 'HEAD', '--', ...recordPaths]);
+  const untracked = await runGit(root, ['ls-files', '-z', '--others', '--exclude-standard', '--', ...recordPaths]);
   if (!tracked.ok || !untracked.ok) {
     return { paths: [], warning: '无法读取任务记录的未提交改动，已跳过 pr 任务记录门禁。' };
   }
@@ -357,7 +339,7 @@ export async function pullRequestFlow(
     fail('PR_PUSH_FAILED', `推送任务分支 ${draft.branch} 失败：${(error as Error).message}`);
   }
 
-  const headResult = await git(root, ['rev-parse', '--verify', `refs/heads/${draft.branch}^{commit}`]);
+  const headResult = await runGit(root, ['rev-parse', '--verify', `refs/heads/${draft.branch}^{commit}`]);
   const head = headResult.ok ? headResult.stdout.trim() : '';
   if (!/^[a-f0-9]{40,64}$/u.test(head)) {
     fail('PR_HEAD_UNKNOWN', `无法读取任务分支 ${draft.branch} 的 head SHA，不能安全创建 PR/MR。`);

@@ -10,6 +10,7 @@
     "shared-path-round-performance.test.mjs"
   ],
   "integration": [
+    "code-quality-refactor.test.mjs",
     "core.test.mjs",
     "repository-paths.test.mjs",
     "java-runners.test.mjs",

@@ -99,15 +99,21 @@ test('CASE-297 task-root resolution has one entry used by task commands', () => 
   };
 
   const flow = source('src/flow.ts');
-  for (const name of ['attachFlowTask', 'resumeFlow', 'confirmFlow', 'taskStage', 'inspectFlow', 'checkFlow',
-    'verifyFlow', 'acceptFlow', 'reviewFlow', 'releaseFlow', 'closeFlow', 'reopenFlow']) {
+  const flowCheck = source('src/flow-check.ts');
+  const flowVerify = source('src/flow-verify.ts');
+  const allFlow = [flow, flowCheck, flowVerify].join('\n');
+  for (const name of ['attachFlowTask', 'resumeFlow', 'confirmFlow', 'acceptFlow', 'reviewFlow', 'releaseFlow', 'closeFlow', 'reopenFlow']) {
     assert.match(body(flow, name), /resolveTaskCheckout/u, name);
   }
+  for (const name of ['taskStage', 'inspectFlow', 'checkFlow']) {
+    assert.match(body(flowCheck, name), /resolveTaskCheckout/u, name);
+  }
+  assert.match(body(flowVerify, 'verifyFlow'), /resolveTaskCheckout/u, 'verifyFlow');
   assert.match(body(source('src/cases.ts'), 'addGlobalCase'), /resolveTaskCheckout/u);
   assert.match(body(source('src/pr.ts'), 'draftPullRequest'), /resolveTaskCheckout/u);
-  assert.equal((flow.match(/const root = path\.resolve\(rootInput\);/gu) ?? []).length, 1,
+  assert.equal((allFlow.match(/const root = path\.resolve\(rootInput\);/gu) ?? []).length, 1,
     'only start should resolve its creation path directly');
-  assert.match(flow, /const root = path\.resolve\(rootInput\); validateTaskId\(idInput\);/u);
+  assert.match(flow, /const root = path\.resolve\(rootInput\);\s*validateTaskId\(idInput\);/u);
 });
 
 test('CASE-303 confirm and accept auto-commit task records', async t => {

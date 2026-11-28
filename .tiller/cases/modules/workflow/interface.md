@@ -1605,3 +1605,75 @@ Windows invocation 将 mvn.cmd 与各 argv 作为完整边界交给 cmd.exe，�
 ### 预期结果
 
 生成 CASE 保留原始文本；错误不把后续参数当子命令
+
+## CASE-364 平台 API 请求具备默认超时且 User-Agent 与版本常量同源
+
+- 类型：interface
+- 优先级：high
+- 模块：workflow
+- 关联 AC：AC-2
+- 需求：`.tiller/specs/modules/workflow/code-quality-refactor.md`
+
+### 前置条件
+
+- 配置平台仓库与测试 fetch 实现
+
+### 步骤
+
+1. 触发超时请求与正常请求并检查请求头与错误码
+
+### 输入
+
+- 阻塞响应的 fetch 实现与正常响应的 fetch 实现
+
+### 预期结果
+
+超时后抛出 PLATFORM_API_UNREACHABLE 且 User-Agent 使用当前版本常量
+
+## CASE-365 各模块复用公共 git 与 errors 工具且无重复局部实现
+
+- 类型：interface
+- 优先级：medium
+- 模块：workflow
+- 关联 AC：AC-3
+- 需求：`.tiller/specs/modules/workflow/code-quality-refactor.md`
+
+### 前置条件
+
+- 源码已完成公共模块抽离
+
+### 步骤
+
+1. 调用公共 runGit/fail 并扫描 src 源码确认无重复局部实现
+
+### 输入
+
+- src/*.ts 源码与公共模块导出
+
+### 预期结果
+
+runGit 统一设置 LC_ALL 与 GIT_TERMINAL_PROMPT=0，TillerError 保留 code/status，且无局部重复 git/fail/coded
+
+## CASE-366 flow.ts 拆分后保持全部导出 API 兼容且单文件显著瘦身
+
+- 类型：interface
+- 优先级：medium
+- 模块：workflow
+- 关联 AC：AC-4
+- 需求：`.tiller/specs/modules/workflow/code-quality-refactor.md`
+
+### 前置条件
+
+- src/flow.ts 已按职责拆分为无环子模块
+
+### 步骤
+
+1. 检查 dist/flow.js 导出集合与 src/flow.ts 规模
+
+### 输入
+
+- 编译后的 dist/flow.js 与 src/flow.ts
+
+### 预期结果
+
+所有既有公开函数与流程行为保持兼容且 src/flow.ts 行数显著下降

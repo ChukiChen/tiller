@@ -1,8 +1,8 @@
-import { execFile } from 'node:child_process';
 import { lstat, mkdir, readFile, readdir, realpath, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { promisify } from 'node:util';
+import { fail } from './errors.js';
 import { assertSafePath } from './files.js';
+import { runGit, type GitCommandResult } from './git.js';
 import {
   createMergeRequest, createPullRequest, findMergedIntegration, findMergedIntegrationByCommit, findOpenIntegration,
   platformToken, pushBranch, resolvePlatformRepository, tokenGuidance, tokenizedGitEnvironment,
@@ -11,7 +11,6 @@ import {
 import { META, parseInitBaseline, parseMetadata } from './project-metadata.js';
 import type { FileChange, InitBaseline, InitBaselineStatus, ProjectMetadata, ProjectPlatform } from './types.js';
 
-const execFileAsync = promisify(execFile);
 const INIT_SUFFIX = 'tiller-init';
 const INIT_BRANCH = 'chore/tiller-init';
 const INIT_COMMIT_MESSAGE = 'chore(tiller): 完成工程初始化';
@@ -34,8 +33,6 @@ interface LocalInitBaseline extends InitBaseline {
   prUrl?: string;
   prNumber?: number;
 }
-
-interface CommandResult { ok: boolean; stdout: string; stderr: string; unavailable: boolean }
 
 export interface InitBaselineResult {
   id: string;
@@ -67,11 +64,7 @@ export interface InitEnvironment {
   token?: PlatformToken;
 }
 
-function fail(code: string, message: string): never {
-  throw Object.assign(new Error(message), { code });
-}
-
-function commandError(result: CommandResult, fallback: string): string {
+function commandError(result: GitCommandResult, fallback: string): string {
   return result.stderr.trim() || result.stdout.trim() || fallback;
 }
 
@@ -79,26 +72,6 @@ function commitTip(value: unknown): string | null {
   if (typeof value !== 'string') return null;
   const normalized = value.trim().toLowerCase();
   return /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/u.test(normalized) ? normalized : null;
-}
-
-async function run(root: string, command: string, args: string[], env: NodeJS.ProcessEnv = process.env,
-  timeout?: number): Promise<CommandResult> {
-  try {
-    const result = await execFileAsync(command, args, {
-      cwd: root, encoding: 'utf8', maxBuffer: 16 * 1024 * 1024,
-      env: { ...env, LC_ALL: 'C', GIT_TERMINAL_PROMPT: '0' },
-      ...(timeout === undefined ? {} : { timeout, killSignal: 'SIGTERM' as const }),
-    });
-    return { ok: true, stdout: result.stdout, stderr: result.stderr, unavailable: false };
-  } catch (error) {
-    const item = error as { stdout?: string; stderr?: string; code?: string | number | null };
-    return {
-      ok: false,
-      stdout: item.stdout ?? '',
-      stderr: item.stderr ?? (error as Error).message,
-      unavailable: item.code === 'ENOENT',
-    };
-  }
 }
 
 function redactedFailure(value: string, token: PlatformToken): string {
@@ -112,24 +85,20 @@ async function assertOriginReachable(root: string, repository: PlatformRepositor
   if (/^(?:ssh:|\S+@\S+?:)/u.test(repository.remoteUrl)) {
     environment.GIT_SSH_COMMAND = `${environment.GIT_SSH_COMMAND ?? 'ssh'} -o BatchMode=yes -o ConnectTimeout=10`;
   }
-  const checked = await run(root, 'git', ['ls-remote', '--heads', 'origin'], environment, 15_000);
+  const checked = await runGit(root, ['ls-remote', '--heads', 'origin'], { env: environment, timeout: 15_000 });
   if (checked.ok) return;
   const detail = redactedFailure(commandError(checked, 'git ls-remote 未返回错误详情'), token).replace(/\s+/gu, ' ').slice(0, 600);
   fail('INIT_PREFLIGHT_REMOTE_UNREACHABLE',
     `初始化预检失败：origin ${repository.remoteUrl} 不可达或认证未通过。请检查网络和仓库地址，确认凭证有效后运行 git ls-remote --heads origin 自检；本次未创建目标目录、初始化 worktree、分支、提交或受管文件。${detail ? `\n${detail}` : ''}`);
 }
 
-async function git(root: string, args: string[]): Promise<CommandResult> {
-  return run(root, 'git', args);
-}
-
 async function gitHead(root: string): Promise<string | null> {
-  const result = await git(root, ['rev-parse', '--verify', 'HEAD^{commit}']);
+  const result = await runGit(root, ['rev-parse', '--verify', 'HEAD^{commit}']);
   return result.ok ? commitTip(result.stdout) : null;
 }
 
 async function gitTop(root: string): Promise<string | null> {
-  const result = await git(root, ['rev-parse', '--show-toplevel']);
+  const result = await runGit(root, ['rev-parse', '--show-toplevel']);
   if (!result.ok) return null;
   try { return await realpath(result.stdout.trim()); }
   catch { return null; }
@@ -137,14 +106,14 @@ async function gitTop(root: string): Promise<string | null> {
 
 async function createCommit(root: string, message: string): Promise<string> {
   const [name, email] = await Promise.all([
-    git(root, ['config', 'user.name']),
-    git(root, ['config', 'user.email']),
+    runGit(root, ['config', 'user.name']),
+    runGit(root, ['config', 'user.email']),
   ]);
   const author = name.ok && name.stdout.trim() ? name.stdout.trim() : 'tiller';
   const address = email.ok && email.stdout.trim() ? email.stdout.trim() : 'tiller@localhost';
-  const added = await git(root, ['add', '--all']);
+  const added = await runGit(root, ['add', '--all']);
   if (!added.ok) fail('INIT_BASELINE_COMMIT_FAILED', `初始化 worktree 暂存失败：${commandError(added, 'git add 失败')}`);
-  const committed = await git(root, ['-c', `user.name=${author}`, '-c', `user.email=${address}`, 'commit', '--quiet', '-m', message]);
+  const committed = await runGit(root, ['-c', `user.name=${author}`, '-c', `user.email=${address}`, 'commit', '--quiet', '-m', message]);
   if (!committed.ok) fail('INIT_BASELINE_COMMIT_FAILED', `初始化 worktree 提交失败：${commandError(committed, 'git commit 失败')}`);
   const head = await gitHead(root);
   if (!head) fail('INIT_BASELINE_COMMIT_FAILED', '初始化 worktree 提交后无法读取 HEAD。');
@@ -235,9 +204,9 @@ async function attemptRemote(id: string, worktree: string, platform: ProjectPlat
 
 async function cleanupCreated(root: string, worktreeRelative: string): Promise<void> {
   const worktree = path.resolve(root, ...worktreeRelative.split('/'));
-  await git(root, ['worktree', 'remove', '--force', worktree]);
-  await git(root, ['worktree', 'prune']);
-  await git(root, ['branch', '-D', INIT_BRANCH]);
+  await runGit(root, ['worktree', 'remove', '--force', worktree]);
+  await runGit(root, ['worktree', 'prune']);
+  await runGit(root, ['branch', '-D', INIT_BRANCH]);
   try { await rm(await assertSafePath(root, `.tiller/local/${path.basename(path.dirname(worktree))}`), { recursive: true, force: true }); }
   catch { /* Local cleanup is best-effort after a failed initialization. */ }
 }
@@ -322,12 +291,12 @@ async function cleanupPrimaryInitChanges(root: string, changes: FileChange[]): P
       warnings.push(`初始化残留清理跳过 ${change.path}：内容已在初始化后变化。`);
       continue;
     }
-    const tracked = await git(root, ['ls-files', '--error-unmatch', '--', change.path]);
+    const tracked = await runGit(root, ['ls-files', '--error-unmatch', '--', change.path]);
     if (tracked.ok) {
       warnings.push(`初始化残留清理跳过 ${change.path}：文件已被 Git 跟踪。`);
       continue;
     }
-    const untracked = await git(root, ['ls-files', '--others', '-z', '--', change.path]);
+    const untracked = await runGit(root, ['ls-files', '--others', '-z', '--', change.path]);
     if (!untracked.ok || !untracked.stdout.split('\0').includes(change.path)) {
       warnings.push(`初始化残留清理跳过 ${change.path}：文件不再是未跟踪状态。`);
       continue;
@@ -390,7 +359,7 @@ export async function proveInitBaselineMerged(rootInput: string, metadata: Proje
   const localBaseline = await localInitExpectation(root, baseline);
   const expectedHead = commitTip(localBaseline?.head) ?? commitTip(baseline.head);
   if (head && /^[a-f0-9]{7,64}$/u.test(baseline.commit)) {
-    const ancestor = await git(root, ['merge-base', '--is-ancestor', baseline.commit, head]);
+    const ancestor = await runGit(root, ['merge-base', '--is-ancestor', baseline.commit, head]);
     if (ancestor.ok) {
       await markInitBaselineMerged(root, baseline.id, expectedHead ?? undefined);
       return { merged: true, detail: `初始化基线 ${baseline.id} 的提交已在当前历史中。`, marked: true };
@@ -460,7 +429,7 @@ export async function assertInitBaselineReady(rootInput: string, metadata: Proje
   const baseline = metadata.initBaseline;
   if (!baseline) return;
   const root = path.resolve(rootInput);
-  const repository = await git(root, ['rev-parse', '--is-inside-work-tree']);
+  const repository = await runGit(root, ['rev-parse', '--is-inside-work-tree']);
   if (repository.unavailable) fail('GIT_UNAVAILABLE', '无法执行 Git，start 不能创建任务 worktree。');
   const proof = await proveInitBaselineMerged(root, metadata, fetchImpl);
   if (proof.merged) return;
@@ -491,7 +460,7 @@ export async function resolveInitBaselineStatus(rootInput: string, metadata: Pro
 
 /** Validate the local Git executable before init creates a target or writes any artifact. */
 export async function assertInitGitAvailable(): Promise<void> {
-  const result = await run(process.cwd(), 'git', ['--version']);
+  const result = await runGit(process.cwd(), ['--version']);
   if (!result.ok) {
     fail('INIT_PREFLIGHT_GIT',
       '初始化预检失败：PATH 中没有可执行的 git（git --version 未通过）。请安装 Git（见 https://git-scm.com/downloads），确认 git --version 可运行且 PATH 包含其安装目录后重试；本次未创建初始化目录、分支或提交。');
@@ -507,8 +476,8 @@ export async function assertGitIdentity(rootInput: string): Promise<void> {
       throw error;
     });
   const [name, email] = await Promise.all([
-    run(cwd, 'git', ['config', '--get', 'user.name']),
-    run(cwd, 'git', ['config', '--get', 'user.email']),
+    runGit(cwd, ['config', '--get', 'user.name']),
+    runGit(cwd, ['config', '--get', 'user.email']),
   ]);
   if (name.unavailable || email.unavailable) {
     fail('GIT_UNAVAILABLE',
@@ -525,7 +494,7 @@ export async function assertGitIdentity(rootInput: string): Promise<void> {
 export async function assertInitEnvironment(rootInput: string, platform: ProjectPlatform): Promise<InitEnvironment> {
   await assertInitGitAvailable();
   const root = path.resolve(rootInput);
-  const inside = await git(root, ['rev-parse', '--is-inside-work-tree']);
+  const inside = await runGit(root, ['rev-parse', '--is-inside-work-tree']);
   const head = await gitHead(root);
   const top = await gitTop(root);
   const expectedTop = await realpath(root).catch(() => root);
@@ -556,7 +525,7 @@ export async function createInitBaseline(rootInput: string, metadata: ProjectMet
       warnings: [`初始化基线 ${metadata.initBaseline.id} 已存在；本次补齐未自动创建新 worktree，请在原基线分支核对后提交。`],
     };
   }
-  const inside = await git(root, ['rev-parse', '--is-inside-work-tree']);
+  const inside = await runGit(root, ['rev-parse', '--is-inside-work-tree']);
   const head = await gitHead(root);
   const top = await gitTop(root);
   const expectedTop = await realpath(root).catch(() => root);
@@ -567,13 +536,13 @@ export async function createInitBaseline(rootInput: string, metadata: ProjectMet
   const id = initBaselineId();
   const worktree = `.tiller/local/${id}/worktrees`;
   const target = await assertSafePath(root, worktree);
-  const branch = await git(root, ['rev-parse', '--verify', `refs/heads/${INIT_BRANCH}`]);
+  const branch = await runGit(root, ['rev-parse', '--verify', `refs/heads/${INIT_BRANCH}`]);
   if (branch.ok) fail('INIT_BASELINE_BRANCH_EXISTS', `初始化分支 ${INIT_BRANCH} 已存在但 project.json 没有 initBaseline；请人工核对或清理后重试。`);
   await rm(await assertSafePath(root, LOCAL_MERGED_RELATIVE), { force: true });
   await mkdir(path.dirname(target), { recursive: true });
 
   try {
-    const added = await git(root, ['worktree', 'add', '-b', INIT_BRANCH, target, head]);
+    const added = await runGit(root, ['worktree', 'add', '-b', INIT_BRANCH, target, head]);
     if (!added.ok) fail('INIT_BASELINE_WORKTREE_FAILED', `初始化 worktree 创建失败：${commandError(added, 'git worktree add 失败')}`);
     // Write all init artifacts only into the init worktree — never seed primary.
     const skeleton = changes.filter(change => change.path !== META);
