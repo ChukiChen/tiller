@@ -90,8 +90,10 @@
 | 部分 | 确认人 | 时间 | 短提交 | 原话 |
 | --- | --- | --- | --- | --- |
 | 需求 | ChukiChen | 2026-11-28T14:06:14.736Z | 579d969f632b | 确认 需求与设计 |
+| 设计 | ChukiChen | 2026-11-28T14:06:15.977Z | ceb11792c7c4 | 确认 需求与设计 |
 
 <!-- tiller-confirm:v1 {"gate":"requirements","object":"需求正文（目标、范围与验收条件）","subject":"3bb0e755ee4cb9934c06ad9a19e3c2b90d1d4532ee8468a217f896db42c8f27f","commit":"579d969f632b27400c8f9c291d747ffd17f18bef","by":"ChukiChen","quote":"确认 需求与设计","at":"2026-11-28T14:06:14.736Z"} -->
+<!-- tiller-confirm:v1 {"gate":"design","object":"设计正文","subject":"cb6335c178e9d4982e4c9627170e01c23bde09d634a1f9af760229f3f06f1516","commit":"ceb11792c7c420f03e746f8a73b7db8c661e25c9","by":"ChukiChen","quote":"确认 需求与设计","at":"2026-11-28T14:06:15.977Z"} -->
 
 ## 验证
 
