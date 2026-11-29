@@ -297,3 +297,10 @@
 - `close --abandon` 不再持久化放弃事件或自动提交；只清理 worktree、`.tiller/local/<id>/` 与任务分支。清理后共享记录不存在属预期，不提示 reopen。本决定取代 2026-10-27/2026-10-28 的 abandon 持久化路径。
 - `junit-maven` 执行前清空业务仓库根下的 `target/surefire-reports`，执行后只读取该默认目录 XML；不再依赖 Surefire 可能忽略的 `-Dsurefire.reportsDirectory`。
 - 正常 close 的合入证明与跟踪记录读取不变；Gradle 的 NEW-03 不在本决定范围。
+
+## 2026-11-29 任务记录纯分离（task.md + state.json）、11 类声明式环节矩阵与 stats
+
+- 决定：单次任务记录纯分离为 `.tiller/task/<id>/task.md`（纯人读需求与设计正文，彻底移除 `tiller-task/confirm/verify:v1` HTML 注释元数据及底部确认/验证/评审/自检渲染）与 `.tiller/task/<id>/state.json`（`version: 2`，2 空格缩进、人读顺序排布的唯一结构化事实源），取代 2026-10-22“单次任务只维护 `task.md`”的决定。
+- 不兼容旧注释格式：`readTask` 遇到仅有旧 `task.md` 缺 `state.json` 的任务返回 `LEGACY_TASK_UNSUPPORTED`；列表扫描（`resume`/`stats`/`doctor`/`plan status`）以 `state.json` 为准，静默跳过历史无 `state.json` 目录。`confirm`/`verify`/`review`/`accept`/`reopen`/`plan attach` 仅更新 `state.json`，绝不改写 `task.md`。
+- 11 种任务类型 × `small`/`standard` 规模通过 `src/flow-stages.ts` 的唯一静态声明式配置表在 `start` 时实例化冻结 7 个标准环节原语（`requirements`/`design`/`cases`/`baseline-fail`/`verify`/`review`/`acceptance`）；不恢复重型阶段引擎或增加阶段切换命令与默认人工节点。6 类非代码任务按各自必需环节流转，不再硬绑定单元测试；`bugfix` 显式追踪 `baseline-fail`；`migration(standard)` 要求 `review` 通过。`check`/`resume` 仍实时核验正文与代码树摘要，绝不盲信静态 `passed`。
+- 新增只读命令 `tiller stats` 汇总 `state.json` 任务分布与环节健康度（`firstPassRate`/`avgAttempts`），支持 `--type`/`--size`/`--stage`/`--since`/`--until`/`--json`；AI 执行耗时统计本期不做，留待后续独立扩展。版本保持 `0.5.0`。

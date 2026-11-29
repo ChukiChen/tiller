@@ -114,17 +114,19 @@ test('CASE-104 review findings persist and blocking findings stop acceptance', a
   assert.equal(reviewed.data.ready, false);
   assert.deepEqual(reviewed.data.openBlockers, ['REV-001']);
   const body = read(taskRecordRoot(root, id), taskPath(id));
-  assert.match(body, /^## 评审$/mu);
-  assert.match(body, /^### REV-001$/mu);
-  assert.match(body, /^- 阻塞：是$/mu);
-  assert.match(body, /^- 状态：未解决$/mu);
+  assert.doesNotMatch(body, /^## 评审$/mu);
+  const state = JSON.parse(read(taskRecordRoot(root, id), `.tiller/task/${id}/state.json`));
+  assert.equal(state.review.findings[0].id, 'REV-001');
+  assert.equal(state.review.findings[0].blocking, true);
+  assert.equal(state.review.findings[0].resolved, false);
   const blocked = failure(cli(root, 'accept', id, '--by', 'Tiller Test'));
   assert.equal(blocked.error.code, 'NOT_READY');
   assert.match(blocked.error.message, /REV-001/u);
 
   const resolved = success(cli(root, 'review', id, '--by', 'Independent Reviewer', '--resolve', 'REV-001'));
   assert.equal(resolved.ready, true);
-  assert.match(read(taskRecordRoot(root, id), taskPath(id)), /^- 状态：已解决$/mu);
+  const resolvedState = JSON.parse(read(taskRecordRoot(root, id), `.tiller/task/${id}/state.json`));
+  assert.equal(resolvedState.review.findings[0].resolved, true);
   assert.equal(success(cli(root, 'check', id)).ready, true);
   success(cli(root, 'accept', id, '--by', 'Tiller Test'));
 });
@@ -181,10 +183,13 @@ test('CASE-206 accepted close preserves the shared self-check while check still 
   const id = '20261024-closed-self-check';
   await acceptedTask(root, id, { touchModuleTest: true });
   const beforeClose = read(taskRecordRoot(root, id), taskPath(id));
+  const beforeCloseState = read(taskRecordRoot(root, id), `.tiller/task/${id}/state.json`);
   put(root, taskPath(id), beforeClose);
+  put(root, `.tiller/task/${id}/state.json`, beforeCloseState);
   commit(root, 'chore(workflow): 模拟合入关闭任务记录');
   success(cli(root, 'close', id, '--reason', '交付完成'));
   assert.equal(read(taskRecordRoot(root, id), taskPath(id)), beforeClose);
+  assert.equal(read(taskRecordRoot(root, id), `.tiller/task/${id}/state.json`), beforeCloseState);
   assert.doesNotMatch(beforeClose, /^## 关闭$/mu);
 
   const checked = success(cli(root, 'check', id));
@@ -200,16 +205,21 @@ test('CASE-224 accepted close only cleans local state and leaves shared task con
   const id = '20261026-post-merge-close';
   await acceptedTask(root, id);
   const before = read(taskRecordRoot(root, id), taskPath(id));
+  const beforeState = read(taskRecordRoot(root, id), `.tiller/task/${id}/state.json`);
   put(root, taskPath(id), before);
+  put(root, `.tiller/task/${id}/state.json`, beforeState);
   commit(root, 'chore(workflow): 模拟合入关闭任务记录');
   const digestBefore = createHash('sha256').update(before).digest('hex');
+  const stateDigestBefore = createHash('sha256').update(beforeState).digest('hex');
   put(root, `.tiller/local/${id}/cleanup-marker.txt`, 'local only\n');
 
   const closed = success(cli(root, 'close', id, '--reason', '合入后清理本机'));
   assert.equal(closed.stage, '已验收');
   assert.match(closed.stageReason, /本机清理完成/u);
   assert.equal(createHash('sha256').update(read(root, taskPath(id))).digest('hex'), digestBefore);
+  assert.equal(createHash('sha256').update(read(root, `.tiller/task/${id}/state.json`)).digest('hex'), stateDigestBefore);
   assert.equal(read(root, taskPath(id)), before);
+  assert.equal(read(root, `.tiller/task/${id}/state.json`), beforeState);
   assert.ok(existsSync(join(root, taskPath(id))), 'shared task remains on primary after accepted close');
   assert.doesNotMatch(before, /^## 关闭$/mu);
   assert.equal(existsSync(join(root, `.tiller/local/${id}`)), false);
@@ -514,7 +524,7 @@ test('CASE-109 repository docs and suite include review release and pinned check
   assert.ok(suite.e2e.includes('review-release.test.mjs'));
   const library = await readCaseLibrary(repository);
   assert.deepEqual(library.issues, []);
-  assert.equal(library.cases.length, 352);
+  assert.equal(library.cases.length, 357);
   for (const id of ['CASE-104', 'CASE-105', 'CASE-106', 'CASE-107', 'CASE-108', 'CASE-109']) {
     assert.ok(library.cases.find(item => item.id === id)?.tests.length, id);
   }

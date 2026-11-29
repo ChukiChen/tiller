@@ -80,29 +80,27 @@ test('CASE-175 CASE-307 standard verify before design is rejected; clear-prematu
   const early = failure(cli(root, 'verify', id, '--criterion', 'AC-1', '--test', 'test/baseline.test.mjs::CASE-001 baseline'));
   assert.equal(early.error.code, 'VERIFY_BEFORE_DESIGN');
   assert.match(early.error.message, /confirm .* design|clear-premature/u);
-  const taskBefore = read(taskRecordRoot(root, id), `.tiller/task/${id}/task.md`);
-  assert.doesNotMatch(taskBefore, /### run-/u);
+  const statePath = `.tiller/task/${id}/state.json`;
+  const stateBefore = JSON.parse(read(taskRecordRoot(root, id), statePath));
+  assert.deepEqual(stateBefore.verifications, []);
 
-  // Plant a historical premature verify segment, then confirm design — hygiene still blocks.
+  // Plant a historical premature verify entry in state.json, then confirm design — hygiene still blocks.
   const plantedAt = '2020-01-01T00:00:00.000Z';
-  const planted = taskBefore.replace(
-    '## 验证\n\n尚无验证。',
-    [
-      '## 验证',
-      '',
-      '### run-1',
-      '<!-- tiller-verify:v1 {"command":"node --test","exitCode":0,"tree":"' + 'a'.repeat(64) + '","commit":"' + 'b'.repeat(40) + '"} -->',
-      '- 条件：AC-1',
-      '- 测试：test/baseline.test.mjs::CASE-001 baseline',
-      '- 用例：无',
-      '- 结果：passed',
-      '- 来源：executed',
-      '- 核实：已核实',
-      `- 时间：${plantedAt}`,
-      '',
-    ].join('\n'),
-  );
-  put(taskRecordRoot(root, id), `.tiller/task/${id}/task.md`, planted);
+  stateBefore.verifications.push({
+    id: 'run-1',
+    criterion: 'AC-1',
+    test: 'test/baseline.test.mjs::CASE-001 baseline',
+    cases: [],
+    command: 'node --test',
+    result: 'passed',
+    exitCode: 0,
+    commit: 'b'.repeat(40),
+    at: plantedAt,
+    tree: 'a'.repeat(64),
+    source: 'executed',
+    evidence: 'verified',
+  });
+  put(taskRecordRoot(root, id), statePath, `${JSON.stringify(stateBefore, null, 2)}\n`);
   completeDesign(root, id);
   success(confirmTask(root, id, 'design'));
   const checked = cli(root, 'check', id);
@@ -111,8 +109,8 @@ test('CASE-175 CASE-307 standard verify before design is rejected; clear-prematu
 
   const cleared = success(cli(root, 'verify', id, '--clear-premature'));
   assert.equal(cleared.cleared, 1);
-  const taskAfter = read(taskRecordRoot(root, id), `.tiller/task/${id}/task.md`);
-  assert.doesNotMatch(taskAfter, /### run-1/u);
+  const stateAfter = JSON.parse(read(taskRecordRoot(root, id), statePath));
+  assert.deepEqual(stateAfter.verifications, []);
   const checkedClean = cli(root, 'check', id);
   assert.ok(!checkedClean.data.issues.some(issue => issue.includes('设计确认前')), checkedClean.data.issues.join('\n'));
 });

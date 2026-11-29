@@ -183,10 +183,12 @@ test('CASE-198 CASE-211 close and abandon remove the whole task-local directory 
   put(root, taskLocalPath(abandonedId, 'logs/run-1.log'), 'abandoned log\n');
   put(root, taskLocalPath(bystanderId, 'logs/run-1.log'), 'bystander log\n');
   acceptTask(root, acceptedId);
-  assert.match(readFileSync(join(root, worktreePath(acceptedId), `.tiller/task/${acceptedId}/task.md`), 'utf8'), /"gate":"acceptance"/u);
+  assert.match(readFileSync(join(root, worktreePath(acceptedId), `.tiller/task/${acceptedId}/state.json`), 'utf8'), /"gate": "acceptance"/u);
   put(root, `.tiller/task/${acceptedId}/task.md`, readFileSync(join(taskRecordRoot(root, acceptedId), `.tiller/task/${acceptedId}/task.md`), 'utf8'));
-  assert.match(readFileSync(join(root, `.tiller/task/${acceptedId}/task.md`), 'utf8'), /"gate":"acceptance"/u);
+  put(root, `.tiller/task/${acceptedId}/state.json`, readFileSync(join(taskRecordRoot(root, acceptedId), `.tiller/task/${acceptedId}/state.json`), 'utf8'));
+  assert.match(readFileSync(join(root, `.tiller/task/${acceptedId}/state.json`), 'utf8'), /"gate": "acceptance"/u);
   put(root, `.tiller/task/${abandonedId}/task.md`, readFileSync(join(taskRecordRoot(root, abandonedId), `.tiller/task/${abandonedId}/task.md`), 'utf8'));
+  put(root, `.tiller/task/${abandonedId}/state.json`, readFileSync(join(taskRecordRoot(root, abandonedId), `.tiller/task/${abandonedId}/state.json`), 'utf8'));
   commit(root, 'chore(workflow): 持久化收尾任务记录');
 
   const closed = success(cli(join(root, worktreePath(acceptedId)), 'close', acceptedId, '--reason', '交付完成'));
@@ -232,6 +234,7 @@ test('CASE-280 worktree 根 close 可删本地任务分支', async t => {
   acceptTask(worktree, id);
   // Simulate merge: the accepted record is tracked on primary before local cleanup.
   put(root, `.tiller/task/${id}/task.md`, readFileSync(join(worktree, `.tiller/task/${id}/task.md`), 'utf8'));
+  put(root, `.tiller/task/${id}/state.json`, readFileSync(join(worktree, `.tiller/task/${id}/state.json`), 'utf8'));
   put(root, '.tiller/cases/modules/workflow/behavior.md',
     readFileSync(join(worktree, '.tiller/cases/modules/workflow/behavior.md'), 'utf8'));
   put(root, `test/${id}.test.mjs`, readFileSync(join(worktree, `test/${id}.test.mjs`), 'utf8'));
@@ -275,6 +278,7 @@ test('CASE-280 worktree 根 close 可读取仅存在于 worktree 的任务记录
   assert.ok(branchExists(root, started.worktrees[0].branch));
 
   put(root, `.tiller/task/${id}/task.md`, readFileSync(join(taskRecordRoot(worktree, id), `.tiller/task/${id}/task.md`), 'utf8'));
+  put(root, `.tiller/task/${id}/state.json`, readFileSync(join(taskRecordRoot(worktree, id), `.tiller/task/${id}/state.json`), 'utf8'));
   commit(root, 'chore(workflow): 模拟合入任务记录');
   const closed = success(cli(worktree, 'close', id, '--reason', '从仅含任务记录的 worktree 收尾'));
   assert.deepEqual(closed.worktrees, [started.worktreeRoot]);
@@ -290,7 +294,9 @@ test('CASE-283 CASE-309 合入后 close 不改共享 task.md 且重复 close 安
   acceptTask(root, id);
   // Simulate merge: task record + cases land on primary from the task branch.
   const shared = readFileSync(join(worktree, `.tiller/task/${id}/task.md`), 'utf8');
+  const sharedState = readFileSync(join(worktree, `.tiller/task/${id}/state.json`), 'utf8');
   put(root, `.tiller/task/${id}/task.md`, shared);
+  put(root, `.tiller/task/${id}/state.json`, sharedState);
   put(root, '.tiller/cases/modules/workflow/behavior.md',
     readFileSync(join(worktree, '.tiller/cases/modules/workflow/behavior.md'), 'utf8'));
   put(root, `test/${id}.test.mjs`, readFileSync(join(worktree, `test/${id}.test.mjs`), 'utf8'));
@@ -332,6 +338,7 @@ test('CASE-199 tasks without worktrees still close or abandon and clear task-loc
     const worktree = join(root, worktreePath(id));
     mkdirSync(join(taskRecordRoot(root, id), `.tiller/task/${id}`), { recursive: true });
     put(root, `.tiller/task/${id}/task.md`, readFileSync(join(taskRecordRoot(worktree, id), `.tiller/task/${id}/task.md`), 'utf8'));
+    put(root, `.tiller/task/${id}/state.json`, readFileSync(join(taskRecordRoot(worktree, id), `.tiller/task/${id}/state.json`), 'utf8'));
     git(root, 'worktree', 'remove', '--force', worktree);
     git(root, 'worktree', 'prune');
     rmSync(join(root, taskLocalPath(id, 'worktrees.json')), { force: true });

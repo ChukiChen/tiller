@@ -151,8 +151,9 @@ test('CASE-001 CASE-066 small flow produces one task file and records verified a
   const started = success(cli(root, 'start', id, '--title', 'Small flow', '--requirement', 'Keep the command reliable.',
     '--criterion', 'AC-1=Command exits successfully', '--size', 'small', '--target', 'src', '--target', 'test'));
   assert.equal(started.next.includes('confirm'), true);
-  assert.deepEqual(readdirSync(join(taskRecordRoot(root, id), '.tiller/task', id)), ['task.md']);
+  assert.deepEqual(readdirSync(join(taskRecordRoot(root, id), '.tiller/task', id)).sort(), ['state.json', 'task.md']);
   const confirmed = success(confirmTask(root, id, 'requirements', '--quote', '确认这个范围和验收条件'));
+  const docAfterConfirm = read(root, task(root, id));
   assert.equal(confirmed.object, '需求正文（目标、范围与验收条件）');
   assert.equal(confirmed.by, 'Tiller Test');
 
@@ -175,27 +176,25 @@ test('CASE-001 CASE-066 small flow produces one task file and records verified a
   assert.equal(accepted.by, '验收人');
   assert.equal('quote' in accepted, false);
   const content = read(root, task(root, id));
-  assert.match(content, /^<!-- tiller-task:v1 /mu);
+  assert.equal(content, docAfterConfirm, 'verify/accept must not mutate task.md');
+  assert.doesNotMatch(content, /<!-- tiller-(?:task|confirm|verify):v1/u);
+  assert.doesNotMatch(content, /^## (?:确认|验证|评审|关闭|自检)$/mu);
   assert.match(content, /^## 需求$/mu);
-  assert.match(content, /^\| 部分 \| 确认人 \| 时间 \| 短提交 \| 原话 \|$/mu);
-  assert.match(content, /^\| 需求 \| Tiller Test \| .* \| [a-f0-9]{12} \| 确认这个范围和验收条件 \|$/mu);
-  assert.match(content, /^\| 交付验收 \| 验收人 \| .* \| [a-f0-9]{12} \| — \|$/mu);
-  const confirmations = confirmationSidecars(content);
-  assert.equal(confirmations.length, 2);
-  assert.equal(confirmations.find(item => item.gate === 'requirements').quote, '确认这个范围和验收条件');
-  assert.equal(confirmations.find(item => item.gate === 'acceptance').quote, '');
   assert.match(content, /^### 目标$/mu);
   assert.match(content, /^### 使用场景$/mu);
   assert.match(content, /^### 业务范围$/mu);
   assert.match(content, /^### 关键行为$/mu);
   assert.match(content, /^### 异常与边界$/mu);
   assert.match(content, /^### 验收条件$/mu);
-  assert.doesNotMatch(section(content, '确认'), /^- (?:确认部分|对象|确认人|用户原话|原话用途|提交|对象摘要|时间)：/mu);
-  assert.doesNotMatch(content, /验收通过/u);
-  assert.match(content, /^<!-- tiller-verify:v1 .*"tree":"[a-f0-9]{64}".* -->$/mu);
-  assert.doesNotMatch(content, /^- 代码树摘要：/mu);
-  assert.match(content, /^- 用例：CASE-001$/mu);
-  assert.deepEqual(readdirSync(join(taskRecordRoot(root, id), '.tiller/task', id)), ['task.md']);
+  const state = JSON.parse(read(taskRecordRoot(root, id), `.tiller/task/${id}/state.json`));
+  assert.equal(state.version, 2);
+  assert.equal(state.stage, '已验收');
+  assert.equal(state.confirmations.length, 2);
+  assert.equal(state.confirmations.find(item => item.gate === 'requirements').quote, '确认这个范围和验收条件');
+  assert.equal(state.confirmations.find(item => item.gate === 'acceptance').quote, '');
+  assert.match(state.verifications[0].tree, /^[a-f0-9]{64}$/u);
+  assert.deepEqual(state.verifications[0].cases, ['CASE-001']);
+  assert.deepEqual(readdirSync(join(taskRecordRoot(root, id), '.tiller/task', id)).sort(), ['state.json', 'task.md']);
   assert.equal(existsSync(join(taskRecordRoot(root, id), '.tiller/task', id, 'reviews')), false);
   assert.equal(existsSync(join(taskRecordRoot(root, id), '.tiller/task', id, 'verification')), false);
 });
@@ -278,35 +277,31 @@ test('CASE-060 CASE-062 structured task template validates written requirements 
   assert.equal(confirmed.by, 'Tiller Test');
   assert.equal('quote' in confirmed, false);
   const content = read(root, task(root, id));
-  assert.match(content, /^\| 部分 \| 确认人 \| 时间 \| 短提交 \| 原话 \|$/mu);
-  assert.match(content, /^\| 需求 \| Tiller Test \| .* \| [a-f0-9]{12} \| — \|$/mu);
-  const [record] = confirmationSidecars(content);
+  assert.doesNotMatch(content, /<!-- tiller-confirm:v1|^## 确认$/mu);
+  const state = JSON.parse(read(taskRecordRoot(root, id), `.tiller/task/${id}/state.json`));
+  const [record] = state.confirmations;
   assert.equal(record.by, 'Tiller Test');
   assert.equal(record.quote, '');
   assert.equal(record.subject, confirmed.subject);
   assert.equal(record.commit, confirmed.commit);
-  assert.doesNotMatch(content, /^- 用户原话：/mu);
 
   const second = '20261022-explicit-confirmer';
   success(cli(root, 'start', second, '--title', 'Explicit confirmer', '--requirement', 'Record the named confirmer.',
     '--criterion', 'AC-1=Confirmer is explicit', '--size', 'small', '--target', 'src'));
   const explicit = success(confirmTask(root, second, 'requirements', '--by', 'Product Owner'));
   assert.equal(explicit.by, 'Product Owner');
-  const explicitContent = read(root, task(root, second));
-  assert.match(explicitContent, /^\| 需求 \| Product Owner \|/mu);
-  assert.equal(confirmationSidecars(explicitContent)[0].by, 'Product Owner');
+  const explicitState = JSON.parse(read(taskRecordRoot(root, second), `.tiller/task/${second}/state.json`));
+  assert.equal(explicitState.confirmations[0].by, 'Product Owner');
 });
 
-test('CASE-204 confirmations render a compact table with a complete machine sidecar', async t => {
+test('CASE-204 confirmations persist complete structured records in state.json', async t => {
   const root = await project(t);
   const id = '20261024-confirmation-table';
   success(cli(root, 'start', id, '--title', 'Compact confirmation', '--requirement', 'Keep confirmations readable.',
     '--criterion', 'AC-1=Confirmation remains valid', '--size', 'small', '--target', 'src'));
   const confirmed = success(confirmTask(root, id, 'requirements', '--quote', '确认 | 范围'));
-  const content = read(root, task(root, id));
-  assert.match(content, /^\| 部分 \| 确认人 \| 时间 \| 短提交 \| 原话 \|$/mu);
-  assert.match(content, /^\| 需求 \| Tiller Test \| .* \| [a-f0-9]{12} \| 确认 \\\| 范围 \|$/mu);
-  const [record] = confirmationSidecars(content);
+  const state = JSON.parse(read(taskRecordRoot(root, id), `.tiller/task/${id}/state.json`));
+  const [record] = state.confirmations;
   assert.deepEqual({
     gate: record.gate, object: record.object, subject: record.subject, commit: record.commit,
     by: record.by, quote: record.quote, at: record.at,
@@ -347,45 +342,25 @@ test('CASE-063 requirement and design confirmations use independent digests', as
   assert.equal(afterRequirements.confirmations.find(item => item.gate === 'requirements').confirmed, false);
 });
 
-test('CASE-064 historical task text and criteria remain readable', async t => {
+test('CASE-064 legacy comment-only tasks without state.json fail explicitly while skipped in lists', async t => {
   const root = await project(t);
   const id = '20261022-legacy-confirmation';
-  success(cli(root, 'start', id, '--title', 'Legacy record', '--requirement', 'Initial structured requirement.',
-    '--criterion', 'AC-1=Legacy requirements remain valid', '--size', 'small', '--target', 'src'));
-  const initial = read(root, task(root, id));
-  const meta = JSON.parse(/<!-- tiller-task:v1 (\{.*\}) -->/u.exec(initial)[1]);
-  delete meta.format;
-  const requirement = 'Legacy requirement text.';
-  put(taskRecordRoot(root, id), task(root, id), [
+  put(root, `.tiller/task/${id}/task.md`, [
     '# Legacy record',
-    `<!-- tiller-task:v1 ${JSON.stringify(meta)} -->`,
+    '<!-- tiller-task:v1 {"version":1,"id":"20261022-legacy-confirmation","type":"feature","size":"small","created":"2026-10-22T00:00:00.000Z","base":"no-git","scope":["src"]} -->',
     '',
     '## 需求',
     '',
-    requirement,
+    'Legacy requirement text.',
     '',
     '## 验收条件',
     '',
     '- AC-1: Legacy behavior remains valid',
     '',
-    '## 确认',
-    '',
-    '尚无确认。',
-    '',
-    '## 验证',
-    '',
-    '尚无验证。',
-    '',
-    '## 自检',
-    '',
-    '交付前运行 check。',
-    '',
   ].join('\n'));
-  const resumed = success(cli(root, 'resume', id));
-  assert.equal(resumed.requirement.trim(), requirement);
-  assert.deepEqual(resumed.criteria, [{ id: 'AC-1', text: 'Legacy behavior remains valid' }]);
-  assert.equal(resumed.stage, '已开始');
-  assert.deepEqual(resumed.confirmations, []);
+  const rejected = failure(cli(root, 'resume', id));
+  assert.equal(rejected.error.code, 'LEGACY_TASK_UNSUPPORTED');
+  assert.deepEqual(success(cli(root, 'resume')).tasks, []);
 });
 
 test('CASE-061 plan confirmation records a confirmer without a quote', async t => {
@@ -423,7 +398,10 @@ test('CASE-003 requirements confirmation binds the declared scope', async t => {
   success(cli(root, 'start', id, '--title', 'Scope binding', '--requirement', 'Keep the approved scope.',
     '--criterion', 'AC-1=Scope stays explicit', '--size', 'small', '--target', 'src'));
   success(confirmTask(root, id, 'requirements', '--quote', '确认该范围'));
-  editTask(root, id, content => content.replace('"scope":["src"]', '"scope":["src","test"]'));
+  const statePath = `.tiller/task/${id}/state.json`;
+  const state = JSON.parse(read(taskRecordRoot(root, id), statePath));
+  state.scope = ['src', 'test'];
+  put(taskRecordRoot(root, id), statePath, `${JSON.stringify(state, null, 2)}\n`);
   const checked = failure(cli(root, 'check', id));
   assert.ok(checked.issues.some(issue => issue.includes('需求确认后需求正文、范围或验收条件已变化')));
 });
@@ -514,8 +492,7 @@ test('CASE-009 unsafe paths and secrets are rejected from records before accepta
     '--criterion', 'AC-1=No secrets or absolute paths', '--size', 'small', '--target', 'src'));
   failure(cli(root, 'confirm', id, 'requirements', '--quote', 'Use token = abcdefghijklmnop'));
   success(confirmTask(root, id, 'requirements', '--quote', '确认'));
-  editTask(root, id, content => content.replace('\n## 确认\n',
-    '\n## 设计\n\n### 方案\n\nAccess token = abcdefghijklmnop\n\n### 影响与风险\n\nSecret handling.\n\n## 确认\n'));
+  editTask(root, id, content => `${content.trimEnd()}\n\n## 设计\n\n### 方案\n\nAccess token = abcdefghijklmnop\n\n### 影响与风险\n\nSecret handling.\n`);
   failure(cli(root, 'confirm', id, 'design', '--quote', '设计确认'));
   const checked = failure(cli(root, 'check', id));
   assert.ok(checked.issues.some(issue => issue.includes('疑似密钥赋值')));
@@ -603,7 +580,10 @@ test('CASE-045 check rejects a recorded case whose referenced test no longer mat
   success(confirmTask(root, id, 'requirements', '--quote', '确认'));
   put(root, 'src/value.txt', 'mismatch\n');
   success(cli(root, 'verify', id, '--criterion', 'AC-1', '--test', 'test/baseline.test.mjs::CASE-001 baseline'));
-  editTask(root, id, content => content.replace('- 用例：CASE-001', '- 用例：CASE-003'));
+  const statePath = `.tiller/task/${id}/state.json`;
+  const state = JSON.parse(read(taskRecordRoot(root, id), statePath));
+  state.verifications[0].cases = ['CASE-003'];
+  put(taskRecordRoot(root, id), statePath, `${JSON.stringify(state, null, 2)}\n`);
   commitFixtures(root, 'fix(workflow): 制造用例错配');
   const checked = failure(cli(root, 'check', id));
   assert.ok(checked.issues.some(item => item.includes('与全局用例 CASE-003 的测试引用不一致')), checked.issues.join('\n'));

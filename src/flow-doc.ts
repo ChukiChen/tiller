@@ -5,16 +5,20 @@ import { normalizeBranchSlug } from './branch-conventions.js';
 import { readProjectMetadata } from './core.js';
 import { fail } from './errors.js';
 import { applyChanges, assertSafePath, inspectSafePaths, readTextIfExists, validateRelativePath } from './files.js';
+import { stageRequired } from './flow-stages.js';
 import { resolveProjectRoot, resolveTaskCheckout } from './project-root.js';
 import { validateTaskId } from './task-id.js';
-import { taskLocalRoot, taskRecoveryRecordPath, taskWorktreePaths } from './task-worktrees.js';
 import {
-  CODE_TYPES, CONFIRMATION_GATES, CONFIRMATION_LABELS, CONFIRMATION_OBJECTS, DEFAULT_TYPE, FLOW_VERSION,
-  HISTORICAL_TASK_DIRECTORY, MARKER_PREFIX, MARKER_SUFFIX, RESULTS, STABLE_REQUIREMENT_PREFIX, TASK_DIRECTORY,
-  TASK_FILE, TYPES,
+  taskLocalRoot, taskRecoveryRecordPath, taskRecoveryStatePath, taskWorktreePaths,
+} from './task-worktrees.js';
+import {
+  CODE_TYPES, CONFIRMATION_GATES, CONFIRMATION_OBJECTS, DEFAULT_TYPE, FLOW_STAGES, HISTORICAL_TASK_DIRECTORY,
+  RESULTS, STABLE_REQUIREMENT_PREFIX, STAGE_IDS, STAGE_STATUSES, STATE_VERSION, TASK_DIRECTORY, TASK_FILE,
+  TASK_STATE_FILE, TYPES,
   type FlowClosure, type FlowConfirmation, type FlowCriterion, type FlowGate, type FlowMeta, type FlowResult,
-  type FlowReview, type FlowReviewFinding, type FlowSize, type FlowTask, type FlowType, type FlowVerification,
-  type RetryStop, type TaskStage,
+  type FlowReview, type FlowReviewFinding, type FlowSize, type FlowStage, type FlowTask, type FlowType,
+  type FlowVerification, type RetryStop, type StageEvidence, type StageId, type StageStatus, type TaskStage,
+  type TaskStageRecord, type TaskState,
 } from './flow-types.js';
 
 export function text(value: unknown, label: string, maximum = 10000): string {
@@ -63,6 +67,10 @@ export function taskPath(id: string): string {
   return `${TASK_DIRECTORY}/${id}/${TASK_FILE}`;
 }
 
+export function taskStatePath(id: string): string {
+  return `${TASK_DIRECTORY}/${id}/${TASK_STATE_FILE}`;
+}
+
 export function scopeValues(values: string[] | undefined, size?: FlowSize): string[] {
   if (size === 'standard' && !values?.length) {
     fail('MISSING_FLOW_SCOPE', 'standard 任务必须用至少一个 --target 声明交付范围；small 任务可省略并默认整个仓库。');
@@ -94,12 +102,12 @@ export function flowResult(value: string): FlowResult {
   return value as FlowResult;
 }
 
-export function codeType(meta: FlowMeta): boolean {
+export function codeType(meta: Pick<FlowMeta, 'type'>): boolean {
   return CODE_TYPES.has(meta.type);
 }
 
-export function requiresDesign(task: Pick<FlowTask, 'meta'>): boolean {
-  return codeType(task.meta) && task.meta.size === 'standard';
+export function requiresDesign(task: Pick<FlowTask, 'stages'>): boolean {
+  return stageRequired(task, 'design');
 }
 
 export function validCommit(value: string): boolean {
@@ -148,57 +156,266 @@ export function assertTaskOpen(task: Pick<FlowTask, 'closures' | 'title'>): void
   fail(code, `任务 ${task.title} 当前阶段为${terminal.stage}；如需继续，先执行 reopen。`);
 }
 
-function parseMeta(marker: string, id: string): FlowMeta {
-  let raw: unknown;
-  try { raw = JSON.parse(marker); } catch { fail('INVALID_FLOW_TASK', '任务元信息不是有效 JSON。'); }
-  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) fail('INVALID_FLOW_TASK', '任务元信息格式无效。');
-  const value = raw as Record<string, unknown>;
-  for (const key of ['version', 'id', 'type', 'size', 'created', 'base', 'scope']) {
-    if (!Object.hasOwn(value, key)) fail('INVALID_FLOW_TASK', `任务元信息缺少 ${key}。`);
+function isObjectRecord(value: unknown): value is Record<string, unknown> {
+  return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
+}
+
+function parseIsoTimestamp(value: unknown, label: string): string {
+  const parsed = text(value, label, 64);
+  if (!Number.isFinite(Date.parse(parsed))) fail('INVALID_FLOW_TASK', `任务状态 ${label} 无效。`);
+  return parsed;
+}
+
+function parseStageEvidence(raw: unknown): StageEvidence | undefined {
+  if (raw === undefined) return undefined;
+  if (!isObjectRecord(raw)) fail('INVALID_FLOW_TASK', '任务环节 evidence 格式无效。');
+  const evidence: StageEvidence = {};
+  if (raw.by !== undefined) evidence.by = text(raw.by, '环节确认人', 200);
+  if (raw.commit !== undefined) {
+    if (typeof raw.commit !== 'string' || !validCommit(raw.commit)) fail('INVALID_FLOW_TASK', '任务环节 commit 无效。');
+    evidence.commit = raw.commit;
   }
-  if (value.version !== FLOW_VERSION || value.id !== id) fail('INVALID_FLOW_TASK', '任务元信息版本或标识不匹配。');
-  const type = flowType(String(value.type));
-  const size = flowSize(String(value.size));
-  const created = text(value.created, '创建时间', 64);
-  if (!Number.isFinite(Date.parse(created))) fail('INVALID_FLOW_TASK', '任务创建时间无效。');
-  const base = text(value.base, '基线提交', 64);
+  if (raw.subject !== undefined) {
+    if (typeof raw.subject !== 'string' || !/^[a-f0-9]{64}$/u.test(raw.subject)) fail('INVALID_FLOW_TASK', '任务环节 subject 摘要无效。');
+    evidence.subject = raw.subject;
+  }
+  if (raw.tree !== undefined) {
+    if (typeof raw.tree !== 'string' || !/^[a-f0-9]{64}$/u.test(raw.tree)) fail('INVALID_FLOW_TASK', '任务环节 tree 摘要无效。');
+    evidence.tree = raw.tree;
+  }
+  for (const key of ['runs', 'coveredCriteria', 'totalCriteria', 'openBlockers'] as const) {
+    if (raw[key] !== undefined) {
+      if (typeof raw[key] !== 'number' || !Number.isInteger(raw[key]) || (raw[key] as number) < 0) {
+        fail('INVALID_FLOW_TASK', `任务环节 ${key} 必须是非负整数。`);
+      }
+      evidence[key] = raw[key] as number;
+    }
+  }
+  if (raw.baseline !== undefined) {
+    if (typeof raw.baseline !== 'string' || !validCommit(raw.baseline)) fail('INVALID_FLOW_TASK', '任务环节 baseline 提交无效。');
+    evidence.baseline = raw.baseline;
+  }
+  return Object.keys(evidence).length ? evidence : undefined;
+}
+
+function parseStages(raw: unknown): TaskStageRecord[] {
+  if (!Array.isArray(raw) || !raw.length) fail('INVALID_FLOW_TASK', '任务状态缺少 stages 环节清单。');
+  const seen = new Set<string>();
+  const stages: TaskStageRecord[] = [];
+  for (const item of raw) {
+    if (!isObjectRecord(item)) fail('INVALID_FLOW_TASK', '任务环节条目格式无效。');
+    const id = item.id;
+    if (typeof id !== 'string' || !STAGE_IDS.includes(id as StageId)) fail('INVALID_FLOW_TASK', `未知任务环节：${String(id)}`);
+    if (seen.has(id)) fail('INVALID_FLOW_TASK', `任务环节重复：${id}`);
+    seen.add(id);
+    const name = text(item.name, '环节名称', 100);
+    if (typeof item.required !== 'boolean') fail('INVALID_FLOW_TASK', `任务环节 ${id} 缺少 required 布尔值。`);
+    const status = item.status;
+    if (typeof status !== 'string' || !STAGE_STATUSES.includes(status as StageStatus)) {
+      fail('INVALID_FLOW_TASK', `任务环节 ${id} 状态无效：${String(status)}`);
+    }
+    if (typeof item.attempts !== 'number' || !Number.isInteger(item.attempts) || item.attempts < 0) {
+      fail('INVALID_FLOW_TASK', `任务环节 ${id} attempts 必须是非负整数。`);
+    }
+    const updatedAt = item.updatedAt === undefined ? undefined : parseIsoTimestamp(item.updatedAt, `${id}.updatedAt`);
+    const completedAt = item.completedAt === undefined ? undefined : parseIsoTimestamp(item.completedAt, `${id}.completedAt`);
+    const summary = typeof item.summary === 'string' ? normalizeLine(item.summary) : '';
+    const evidence = parseStageEvidence(item.evidence);
+    stages.push({
+      id: id as StageId,
+      name,
+      required: item.required,
+      status: status as StageStatus,
+      attempts: item.attempts,
+      ...(updatedAt ? { updatedAt } : {}),
+      ...(completedAt ? { completedAt } : {}),
+      summary,
+      ...(evidence ? { evidence } : {}),
+    });
+  }
+  return stages;
+}
+
+function parseConfirmationsArray(raw: unknown): FlowConfirmation[] {
+  if (!Array.isArray(raw)) fail('INVALID_FLOW_TASK', '任务状态 confirmations 必须是数组。');
+  const result: FlowConfirmation[] = [];
+  for (const item of raw) {
+    if (!isObjectRecord(item)) fail('INVALID_FLOW_TASK', '确认记录格式无效。');
+    const { gate, object, quote, by, commit, subject, at } = item;
+    if (typeof gate !== 'string' || !CONFIRMATION_GATES.includes(gate as FlowGate)
+      || typeof object !== 'string' || object !== CONFIRMATION_OBJECTS[gate as FlowGate]
+      || typeof quote !== 'string'
+      || typeof by !== 'string' || !normalizeLine(by)
+      || typeof commit !== 'string' || !validCommit(commit)
+      || typeof subject !== 'string' || !/^[a-f0-9]{64}$/u.test(subject)
+      || typeof at !== 'string' || !Number.isFinite(Date.parse(at))) {
+      fail('INVALID_FLOW_TASK', '任务状态确认记录字段无效。');
+    }
+    result.push({
+      gate: gate as FlowGate, object, quote: normalizeLine(quote), by: normalizeLine(by), commit, subject, at,
+    });
+  }
+  return result;
+}
+
+function parseVerificationsArray(raw: unknown): FlowVerification[] {
+  if (!Array.isArray(raw)) fail('INVALID_FLOW_TASK', '任务状态 verifications 必须是数组。');
+  const result: FlowVerification[] = [];
+  for (const item of raw) {
+    if (!isObjectRecord(item)) fail('INVALID_FLOW_TASK', '验证记录格式无效。');
+    const { id, criterion, test, command, result: outcome, cases, exitCode, commit, at, tree, source, evidence, reason, expectFail, baseline, log } = item;
+    if (typeof id !== 'string' || !/^run-\d+$/u.test(id)
+      || typeof criterion !== 'string' || !/^AC-\d+$/u.test(criterion)
+      || typeof test !== 'string' || !test.trim()
+      || typeof command !== 'string' || !command.trim() || command.length > 4000
+      || typeof outcome !== 'string' || !RESULTS.includes(outcome as FlowResult)
+      || !Array.isArray(cases) || cases.some(entry => typeof entry !== 'string' || !/^CASE-\d+$/u.test(entry))
+      || !(exitCode === null || (typeof exitCode === 'number' && Number.isInteger(exitCode)))
+      || typeof commit !== 'string' || !validCommit(commit)
+      || typeof at !== 'string' || !Number.isFinite(Date.parse(at))
+      || typeof tree !== 'string' || !/^[a-f0-9]{64}$/u.test(tree)
+      || (source !== 'executed' && source !== 'reported')
+      || (evidence !== 'verified' && evidence !== 'unverified' && evidence !== 'not-run')) {
+      fail('INVALID_FLOW_TASK', '任务状态验证记录字段无效。');
+    }
+    if (reason !== undefined && typeof reason !== 'string') fail('INVALID_FLOW_TASK', '验证记录 reason 无效。');
+    if (expectFail !== undefined && typeof expectFail !== 'boolean') fail('INVALID_FLOW_TASK', '验证记录 expectFail 无效。');
+    if (baseline !== undefined && (typeof baseline !== 'string' || !validCommit(baseline))) fail('INVALID_FLOW_TASK', '验证记录 baseline 无效。');
+    if (log !== undefined && typeof log !== 'string') fail('INVALID_FLOW_TASK', '验证记录 log 路径无效。');
+    result.push({
+      id, criterion, test, command, result: outcome as FlowResult, cases: cases as string[],
+      exitCode: exitCode as number | null, commit, at, tree, source, evidence,
+      ...(reason ? { reason } : {}), ...(expectFail ? { expectFail } : {}),
+      ...(baseline ? { baseline } : {}), ...(log ? { log } : {}),
+    });
+  }
+  return result;
+}
+
+function parseReviewValue(raw: unknown): FlowReview | null {
+  if (raw === null || raw === undefined) return null;
+  if (!isObjectRecord(raw)) fail('INVALID_FLOW_TASK', '任务状态 review 格式无效。');
+  const by = text(raw.by, '评审人', 200);
+  const at = parseIsoTimestamp(raw.at, 'review.at');
+  if (!Array.isArray(raw.findings)) fail('INVALID_FLOW_TASK', '任务状态 review.findings 必须是数组。');
+  const findings: FlowReviewFinding[] = [];
+  for (const item of raw.findings) {
+    if (!isObjectRecord(item)) fail('INVALID_FLOW_TASK', '评审发现格式无效。');
+    const id = text(item.id, '评审发现编号', 32);
+    const findingText = text(item.text, '评审发现内容', 4000);
+    if (typeof item.blocking !== 'boolean' || typeof item.resolved !== 'boolean') {
+      fail('INVALID_FLOW_TASK', `评审发现 ${id} 缺少 blocking/resolved 布尔值。`);
+    }
+    const itemBy = text(item.by, '评审发现记录人', 200);
+    const itemAt = parseIsoTimestamp(item.at, `${id}.at`);
+    const resolvedBy = item.resolvedBy === undefined ? undefined : text(item.resolvedBy, '解决人', 200);
+    const resolvedAt = item.resolvedAt === undefined ? undefined : parseIsoTimestamp(item.resolvedAt, `${id}.resolvedAt`);
+    findings.push({
+      id, text: findingText, blocking: item.blocking, resolved: item.resolved, by: itemBy, at: itemAt,
+      ...(resolvedBy ? { resolvedBy } : {}), ...(resolvedAt ? { resolvedAt } : {}),
+    });
+  }
+  return { by, at, findings };
+}
+
+function parseClosuresArray(raw: unknown): FlowClosure[] {
+  if (!Array.isArray(raw)) fail('INVALID_FLOW_TASK', '任务状态 closures 必须是数组。');
+  const result: FlowClosure[] = [];
+  for (const item of raw) {
+    if (!isObjectRecord(item)) fail('INVALID_FLOW_TASK', '关闭/重开记录格式无效。');
+    const action = item.action;
+    if (action !== 'close' && action !== 'reopen') fail('INVALID_FLOW_TASK', '关闭记录 action 无效。');
+    const reason = text(item.reason, '关闭/重开原因', 4000);
+    const at = parseIsoTimestamp(item.at, 'closure.at');
+    const status = item.status;
+    if (status !== undefined && status !== 'closed' && status !== 'abandoned') {
+      fail('INVALID_FLOW_TASK', '关闭记录 status 无效。');
+    }
+    result.push({
+      action, reason, at, ...(status ? { status } : {}),
+    });
+  }
+  return result;
+}
+
+export function parseTaskState(rawContent: string, id: string): TaskState {
+  let raw: unknown;
+  try { raw = JSON.parse(rawContent); } catch { fail('INVALID_FLOW_TASK', `任务 ${id} 的 state.json 不是有效 JSON。`); }
+  if (!isObjectRecord(raw)) fail('INVALID_FLOW_TASK', `任务 ${id} 的 state.json 格式无效。`);
+  for (const key of ['version', 'id', 'title', 'type', 'size', 'stage', 'stageReason', 'createdAt', 'updatedAt', 'base', 'scope', 'stages']) {
+    if (!Object.hasOwn(raw, key)) fail('INVALID_FLOW_TASK', `任务 state.json 缺少 ${key}。`);
+  }
+  if (raw.version !== STATE_VERSION || raw.id !== id) {
+    fail('INVALID_FLOW_TASK', `任务 state.json 版本或编号不匹配（期望 version=${STATE_VERSION}, id=${id}）。`);
+  }
+  const title = text(raw.title, '标题', 200);
+  const type = flowType(String(raw.type));
+  const size = flowSize(String(raw.size));
+  const stage = raw.stage;
+  if (typeof stage !== 'string' || !FLOW_STAGES.includes(stage as FlowStage)) {
+    fail('INVALID_FLOW_TASK', `任务状态 stage 无效：${String(stage)}`);
+  }
+  const stageReason = typeof raw.stageReason === 'string' ? normalizeLine(raw.stageReason) : '';
+  const createdAt = parseIsoTimestamp(raw.createdAt, 'createdAt');
+  const updatedAt = parseIsoTimestamp(raw.updatedAt, 'updatedAt');
+  const base = text(raw.base, '基线提交', 64);
   if (!validCommit(base)) fail('INVALID_FLOW_TASK', '任务基线提交无效。');
-  if (!Array.isArray(value.scope) || !value.scope.length || value.scope.some(item => typeof item !== 'string')) {
+  if (!Array.isArray(raw.scope) || !raw.scope.length || raw.scope.some(entry => typeof entry !== 'string')) {
     fail('INVALID_FLOW_TASK', '任务范围无效。');
+  }
+  const scope = scopeValues(raw.scope as string[]);
+  if (raw.format !== undefined && raw.format !== 'structured') {
+    fail('INVALID_FLOW_TASK', '任务记录格式标记无效。');
   }
   let plan: string | undefined;
   let item: string | undefined;
-  if (value.plan !== undefined || value.item !== undefined) {
-    if (typeof value.plan !== 'string' || typeof value.item !== 'string') fail('INVALID_FLOW_TASK', '规划归属必须同时包含 plan 和 item。');
-    validateTaskId(value.plan);
-    if (!/^[A-Za-z][A-Za-z0-9._-]{0,39}$/u.test(value.item)) fail('INVALID_FLOW_TASK', '规划条目编号无效。');
-    plan = value.plan; item = value.item;
-  }
-  let format: 'structured' | undefined;
-  if (value.format !== undefined) {
-    if (value.format !== 'structured') fail('INVALID_FLOW_TASK', '任务记录格式标记无效。');
-    format = 'structured';
+  if (raw.plan !== undefined || raw.item !== undefined) {
+    if (typeof raw.plan !== 'string' || typeof raw.item !== 'string') fail('INVALID_FLOW_TASK', '规划归属必须同时包含 plan 和 item。');
+    validateTaskId(raw.plan);
+    if (!/^[A-Za-z][A-Za-z0-9._-]{0,39}$/u.test(raw.item)) fail('INVALID_FLOW_TASK', '规划条目编号无效。');
+    plan = raw.plan; item = raw.item;
   }
   let slug: string | undefined;
-  if (value.slug !== undefined) {
-    if (typeof value.slug !== 'string' || !normalizeBranchSlug(value.slug)) fail('INVALID_FLOW_TASK', '任务英文标识无效。');
-    slug = normalizeBranchSlug(value.slug)!;
+  if (raw.slug !== undefined) {
+    if (typeof raw.slug !== 'string' || !normalizeBranchSlug(raw.slug)) fail('INVALID_FLOW_TASK', '任务英文标识无效。');
+    slug = normalizeBranchSlug(raw.slug)!;
   }
   let summary: string | undefined;
-  if (value.summary !== undefined) summary = text(value.summary, '任务摘要', 200);
+  if (raw.summary !== undefined) summary = text(raw.summary, '任务摘要', 200);
   let requirementFile: string | undefined;
-  if (value.requirementFile !== undefined) {
-    if (typeof value.requirementFile !== 'string') fail('INVALID_FLOW_TASK', '需求文件路径无效。');
-    validateRelativePath(value.requirementFile);
-    requirementFile = value.requirementFile;
+  if (raw.requirementFile !== undefined) {
+    if (typeof raw.requirementFile !== 'string') fail('INVALID_FLOW_TASK', '需求文件路径无效。');
+    validateRelativePath(raw.requirementFile);
+    requirementFile = raw.requirementFile;
   }
+  const stages = parseStages(raw.stages);
+  const confirmations = parseConfirmationsArray(raw.confirmations ?? []);
+  const verifications = parseVerificationsArray(raw.verifications ?? []);
+  const review = parseReviewValue(raw.review);
+  const closures = parseClosuresArray(raw.closures ?? []);
+
   return {
-    version: 1, id, type, size, created, base, scope: scopeValues(value.scope as string[]), preExisting: {},
-    ...(format ? { format } : {}),
+    version: STATE_VERSION,
+    id,
+    title,
+    type,
+    size,
+    stage: stage as FlowStage,
+    stageReason,
+    createdAt,
+    updatedAt,
+    base,
+    scope,
+    format: 'structured',
     ...(plan && item ? { plan, item } : {}),
     ...(slug ? { slug } : {}),
     ...(summary ? { summary } : {}),
     ...(requirementFile ? { requirementFile } : {}),
+    stages,
+    confirmations,
+    verifications,
+    review,
+    closures,
   };
 }
 
@@ -318,11 +535,6 @@ function preview(value: string, maximum = 80): string {
   return value.length <= maximum ? value : `${value.slice(0, maximum)}…`;
 }
 
-/**
- * A task that cites stable specs may only mount acceptance points that exist in
- * those specs. This is deliberately mechanical: path + AC-n text, no semantic
- * guessing. New semantics must be written back to the cited specs first.
- */
 export async function specMountIssues(root: string, task: FlowTask): Promise<string[]> {
   const references = referencedSpecPaths(task);
   if (!references.length) return [];
@@ -365,165 +577,58 @@ export function specOverflowMessage(issues: string[], references: string[]): str
   return `规格溢出：${issues.join('；')}。请先把新增或变更的行为与 AC-n 回写 ${targets}（必要时同步 \`.tiller/cases/\` 与 \`.tiller/rules/\`），提交后由确认人重新确认 requirements/design，再继续 check/accept；不要在 task.md 保留无法挂载的验收点。`;
 }
 
-function parseConfirmationSidecar(line: string): FlowConfirmation | null {
-  const match = /^<!--\s*tiller-confirm:v1\s+(\{.*\})\s*-->$/u.exec(line);
-  if (!match) return null;
-  let raw: unknown;
-  try { raw = JSON.parse(match[1]!); } catch { return null; }
-  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
-  const record = raw as Record<string, unknown>;
-  const { gate, object, quote, by, commit, subject, at } = record;
-  if (typeof gate !== 'string' || !CONFIRMATION_GATES.includes(gate as FlowGate)
-    || typeof object !== 'string' || typeof quote !== 'string' || typeof by !== 'string'
-    || typeof commit !== 'string' || !validCommit(commit)
-    || typeof subject !== 'string' || !/^[a-f0-9]{64}$/u.test(subject)
-    || typeof at !== 'string' || !Number.isFinite(Date.parse(at))) return null;
-  if (object !== CONFIRMATION_OBJECTS[gate as FlowGate] || !normalizeLine(by)) return null;
-  return { gate: gate as FlowGate, object, quote: normalizeLine(quote), by: normalizeLine(by), commit, subject, at };
-}
-
-function parseConfirmations(content: string): FlowConfirmation[] {
-  const body = sectionBody(content, '确认');
-  const markers = markdownLines(body).map(line => line.trim()).filter(line => line.startsWith('<!-- tiller-confirm:v1 '));
-  if (markers.length) {
-    const parsed = markers.map(parseConfirmationSidecar);
-    if (parsed.every((item): item is FlowConfirmation => item !== null)) return parsed;
-  }
-  return [];
-}
-
-interface VerificationSidecar {
-  command: string; exitCode: number | null; tree: string; commit: string;
-}
-
-function parseVerificationSidecar(lines: string[]): VerificationSidecar | null {
-  const line = lines.map(value => value.trim()).find(value => value.startsWith('<!-- tiller-verify:v1 '));
-  if (!line) return null;
-  const match = /^<!--\s*tiller-verify:v1\s+(\{.*\})\s*-->$/u.exec(line);
-  if (!match) return null;
-  let raw: unknown;
-  try { raw = JSON.parse(match[1]!); } catch { return null; }
-  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
-  const record = raw as Record<string, unknown>;
-  const { command, exitCode, tree, commit } = record;
-  if (typeof command !== 'string' || !command.trim() || command.length > 4000
-    || !(exitCode === null || Number.isInteger(exitCode))
-    || typeof tree !== 'string' || !/^[a-f0-9]{64}$/u.test(tree)
-    || typeof commit !== 'string' || !validCommit(commit)) return null;
-  return { command, exitCode: exitCode as number | null, tree, commit };
-}
-
-function parseVerifications(content: string): FlowVerification[] {
-  const body = sectionBody(content, '验证');
-  const chunks = body.split(/^###\s+/mu).slice(1);
-  const result: FlowVerification[] = [];
-  for (const chunk of chunks) {
-    const lines = markdownLines(chunk);
-    const id = lines.shift()?.trim();
-    if (!id) continue;
-    const field = (name: string) => {
-      const prefix = `- ${name}：`;
-      return lines.find(line => line.startsWith(prefix))?.slice(prefix.length).trim() ?? '';
-    };
-    const sidecar = parseVerificationSidecar(lines);
-    const criterion = field('条件');
-    const test = field('测试');
-    const caseText = field('用例');
-    const cases = caseText && caseText !== '无' ? caseText.split(/[,，\s]+/u).filter(Boolean) : [];
-    const resultValue = field('结果') as FlowResult;
-    const at = field('时间');
-    const source = field('来源') as FlowVerification['source'];
-    const evidenceText = field('核实');
-    const evidence: FlowVerification['evidence'] = evidenceText === '已核实' ? 'verified'
-      : evidenceText === '未执行' ? 'not-run' : 'unverified';
-    const reason = field('理由');
-    const expectFail = field('预期') === '失败先行';
-    const baseline = field('基线提交');
-    const log = field('日志');
-    if (sidecar && criterion && test && RESULTS.includes(resultValue)
-      && Number.isFinite(Date.parse(at)) && (source === 'executed' || source === 'reported')) {
-      result.push({
-        id, criterion, test, command: sidecar.command, result: resultValue, cases,
-        exitCode: sidecar.exitCode, commit: sidecar.commit, at, tree: sidecar.tree, source, evidence,
-        ...(reason ? { reason } : {}), ...(expectFail ? { expectFail } : {}),
-        ...(baseline && validCommit(baseline) ? { baseline } : {}), ...(log ? { log } : {}),
-      });
-    }
-  }
-  return result;
-}
-
-function parseClosures(content: string): FlowClosure[] {
-  const body = sectionBody(content, '关闭');
-  if (!body) return [];
-  const result: FlowClosure[] = [];
-  for (const chunk of body.split(/^###\s+/mu).slice(1)) {
-    const lines = markdownLines(chunk);
-    const action = lines.shift()?.trim();
-    if (action !== 'close' && action !== 'reopen') continue;
-    const field = (name: string) => {
-      const prefix = `- ${name}：`;
-      return lines.find(line => line.startsWith(prefix))?.slice(prefix.length).trim() ?? '';
-    };
-    const reason = field('原因');
-    const at = field('时间');
-    const statusText = field('状态');
-    const status = statusText === '已关闭' ? 'closed' : statusText === '已放弃' ? 'abandoned' : undefined;
-    if (!reason || !Number.isFinite(Date.parse(at)) || (action === 'close' && !status)) continue;
-    result.push({ action, ...(action === 'close' && status ? { status } : {}), reason, at });
-  }
-  return result;
-}
-
-function parseReview(content: string): FlowReview | null {
-  const body = sectionBody(content, '评审');
-  if (!body) return null;
-  let by = '';
-  let at = '';
-  const findings: FlowReviewFinding[] = [];
-  for (const chunk of body.split(/^###\s+/mu).slice(1)) {
-    const lines = markdownLines(chunk);
-    const heading = lines.shift()?.trim() ?? '';
-    const field = (name: string): string => {
-      const prefix = `- ${name}：`;
-      return lines.find(line => line.startsWith(prefix))?.slice(prefix.length).trim() ?? '';
-    };
-    if (heading === 'checklist') {
-      const reviewer = field('评审人');
-      const recordedAt = field('时间');
-      if (reviewer && Number.isFinite(Date.parse(recordedAt))) { by = reviewer; at = recordedAt; }
-      continue;
-    }
-    if (!/^REV-\d+$/u.test(heading)) continue;
-    const textValue = field('发现');
-    const blocking = field('阻塞') === '是';
-    const resolved = field('状态') === '已解决';
-    const findingBy = field('记录人');
-    const findingAt = field('时间');
-    if (!textValue || !findingBy || !Number.isFinite(Date.parse(findingAt))) continue;
-    const resolvedBy = field('解决人');
-    const resolvedAt = field('解决时间');
-    findings.push({
-      id: heading, text: textValue, blocking, resolved, by: findingBy, at: findingAt,
-      ...(resolvedBy && Number.isFinite(Date.parse(resolvedAt)) ? { resolvedBy, resolvedAt } : {}),
-    });
-  }
-  return by && at ? { by, at, findings } : findings.length ? { by: '未记录', at: findings[0]!.at, findings } : null;
-}
-
-export function parseTask(content: string, id: string, relative: string): FlowTask {
-  const marker = new RegExp(`${MARKER_PREFIX.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&')}(\\{.*\\})${MARKER_SUFFIX.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&')}`, 'u').exec(content);
-  if (!marker) fail('FLOW_TASK_NOT_FOUND', `任务 ${id} 不是当前轻量记录。`);
+export function parseTask(
+  content: string,
+  stateContent: string,
+  id: string,
+  relative = taskPath(id),
+  stateRelative = taskStatePath(id),
+): FlowTask {
+  const state = parseTaskState(stateContent, id);
   const title = markdownLines(content).map(line => /^#\s+(.+)$/u.exec(line)?.[1]?.trim()).find(Boolean);
   if (!title) fail('INVALID_FLOW_TASK', '任务记录缺少标题。');
   const requirement = sectionBody(content, '需求');
   if (!requirement) fail('INVALID_FLOW_TASK', '任务记录缺少“## 需求”正文。');
-  const meta = parseMeta(marker[1]!, id);
-  return {
-    meta, title, requirement, design: sectionBody(content, '设计'),
-    criteria: parseCriteria(content, requirement), confirmations: parseConfirmations(content),
-    verifications: parseVerifications(content), closures: parseClosures(content), review: parseReview(content), content, path: relative,
+  const meta: FlowMeta = {
+    version: STATE_VERSION,
+    id: state.id,
+    type: state.type,
+    size: state.size,
+    created: state.createdAt,
+    base: state.base,
+    scope: state.scope,
+    preExisting: {},
+    format: state.format,
+    ...(state.plan && state.item ? { plan: state.plan, item: state.item } : {}),
+    ...(state.slug ? { slug: state.slug } : {}),
+    ...(state.summary ? { summary: state.summary } : {}),
+    ...(state.requirementFile ? { requirementFile: state.requirementFile } : {}),
   };
+  return {
+    meta,
+    title,
+    requirement,
+    design: sectionBody(content, '设计'),
+    criteria: parseCriteria(content, requirement),
+    stages: state.stages,
+    confirmations: state.confirmations,
+    verifications: state.verifications,
+    closures: state.closures,
+    review: state.review,
+    updatedAt: state.updatedAt,
+    snapshotStage: state.stage,
+    snapshotStageReason: state.stageReason,
+    content,
+    path: relative,
+    stateContent,
+    statePath: stateRelative,
+  };
+}
+
+export async function readTaskStateIfPresent(root: string, id: string): Promise<TaskState | null> {
+  const raw = await readTextIfExists(root, taskStatePath(id));
+  if (raw === null) return null;
+  return parseTaskState(raw, id);
 }
 
 export async function readTask(root: string, id: string): Promise<FlowTask> {
@@ -531,10 +636,21 @@ export async function readTask(root: string, id: string): Promise<FlowTask> {
   const { primary, taskRoot } = await resolveTaskCheckout(root, id);
   await readProjectMetadata(taskRoot);
   const relative = taskPath(id);
+  const stateRelative = taskStatePath(id);
   const content = await readTextIfExists(taskRoot, relative)
     ?? await readTextIfExists(primary, taskRecoveryRecordPath(id));
-  if (content === null) fail('TASK_NOT_FOUND', `任务 ${id} 不存在；请先执行 start。`);
-  const task = parseTask(content, id, relative);
+  const stateContent = await readTextIfExists(taskRoot, stateRelative)
+    ?? await readTextIfExists(primary, taskRecoveryStatePath(id));
+  if (content === null && stateContent === null) {
+    fail('TASK_NOT_FOUND', `任务 ${id} 不存在；请先执行 start。`);
+  }
+  if (stateContent === null) {
+    fail('LEGACY_TASK_UNSUPPORTED', `任务 ${id} 缺少 ${TASK_STATE_FILE}；旧版注释任务格式已不再支持，请使用当前版本重新创建任务。`);
+  }
+  if (content === null) {
+    fail('INVALID_FLOW_TASK', `任务 ${id} 缺少 ${TASK_FILE} 正文。`);
+  }
+  const task = parseTask(content, stateContent, id, relative, stateRelative);
   // Sidecars live under primary `.tiller/local/<id>/`, not inside the worktree checkout.
   const sidecar = await readPreExisting(primary, id);
   task.meta = { ...task.meta, preExisting: { ...task.meta.preExisting, ...sidecar.values } };
@@ -542,109 +658,60 @@ export async function readTask(root: string, id: string): Promise<FlowTask> {
   return task;
 }
 
-function markdownCell(value: string): string {
-  return normalizeLine(value).replaceAll('|', '\\|') || '—';
-}
-
-function renderConfirmations(values: FlowConfirmation[]): string {
-  if (!values.length) return '';
-  const rows = values.map(value => {
-    const shortCommit = value.commit === 'no-git' ? value.commit : value.commit.slice(0, 12);
-    return `| ${CONFIRMATION_LABELS[value.gate]} | ${markdownCell(value.by ?? '')} | ${markdownCell(value.at)} | ${markdownCell(shortCommit)} | ${markdownCell(value.quote)} |`;
-  });
-  const sidecars = values.map(value => {
-    const sidecar = JSON.stringify({
-      gate: value.gate, object: value.object, subject: value.subject, commit: value.commit,
-      by: normalizeLine(value.by ?? ''), quote: normalizeLine(value.quote), at: value.at,
-    }).replaceAll('--', '\\u002d\\u002d');
-    return `<!-- tiller-confirm:v1 ${sidecar} -->`;
-  });
-  return ['| 部分 | 确认人 | 时间 | 短提交 | 原话 |', '| --- | --- | --- | --- | --- |', ...rows, '', ...sidecars].join('\n');
-}
-
-function renderVerifications(values: FlowVerification[]): string {
-  if (!values.length) return '';
-  return values.map(value => {
-    const sidecar = JSON.stringify({
-      command: value.command, exitCode: value.exitCode, tree: value.tree, commit: value.commit,
-    }).replaceAll('--', '\\u002d\\u002d');
-    return [
-      `### ${value.id}`,
-      `<!-- tiller-verify:v1 ${sidecar} -->`,
-      `- 条件：${value.criterion}`,
-      `- 测试：${value.test}`,
-      `- 用例：${value.cases.length ? value.cases.join(', ') : '无'}`,
-      `- 结果：${value.result}`,
-      `- 来源：${value.source}`,
-      `- 核实：${value.evidence === 'verified' ? '已核实' : value.evidence === 'not-run' ? '未执行' : '未核实'}`,
-      ...(value.reason ? [`- 理由：${value.reason}`] : []),
-      ...(value.expectFail ? [`- 预期：失败先行`, ...(value.baseline ? [`- 基线提交：${value.baseline}`] : [])] : []),
-      ...(value.log ? [`- 日志：${value.log}`] : []),
-      `- 提交：${value.commit === 'no-git' ? value.commit : value.commit.slice(0, 12)}`,
-      `- 时间：${value.at}`,
-    ].join('\n');
-  }).join('\n\n');
-}
-
-function renderClosures(values: FlowClosure[]): string {
-  return values.map(value => [
-    `### ${value.action}`,
-    ...(value.action === 'close' ? [`- 状态：${value.status === 'abandoned' ? '已放弃' : '已关闭'}`] : []),
-    `- 原因：${normalizeLine(value.reason)}`,
-    `- 时间：${value.at}`,
-  ].join('\n')).join('\n\n');
-}
-
-function renderReview(review: FlowReview): string {
-  const openBlockers = review.findings.filter(item => item.blocking && !item.resolved).length;
-  const chunks = [
-    ['### checklist', `- 评审人：${normalizeLine(review.by)}`, `- 时间：${review.at}`,
-      '- 检查清单：目标与范围；需求与设计；AC、用例与验证；改动范围与测试完整性；specs 回写；发布准备',
-      `- 结论：${openBlockers ? `${openBlockers} 项阻塞未解决` : '无未解决阻塞项'}`].join('\n'),
-  ];
-  for (const finding of review.findings) {
-    chunks.push([
-      `### ${finding.id}`,
-      `- 状态：${finding.resolved ? '已解决' : '未解决'}`,
-      `- 阻塞：${finding.blocking ? '是' : '否'}`,
-      `- 发现：${normalizeLine(finding.text)}`,
-      `- 记录人：${normalizeLine(finding.by)}`,
-      `- 时间：${finding.at}`,
-      ...(finding.resolvedBy && finding.resolvedAt
-        ? [`- 解决人：${normalizeLine(finding.resolvedBy)}`, `- 解决时间：${finding.resolvedAt}`] : []),
-    ].join('\n'));
-  }
-  return chunks.join('\n\n');
-}
-
-export function renderTask(task: Omit<FlowTask, 'content' | 'path'>, selfCheck = ''): string {
-  const { preExisting: _preExisting, ...serializedMeta } = task.meta;
-  const parts = [`# ${task.title}`, `${MARKER_PREFIX}${JSON.stringify(serializedMeta)}${MARKER_SUFFIX}`, '## 需求', task.requirement];
-  if (task.meta.format !== 'structured' || (task.criteria.length && !subSectionBody(task.requirement, '验收条件'))) {
-    parts.push('## 验收条件', task.criteria.map(item => `- ${item.id}: ${normalizeLine(item.text)}`).join('\n'));
-  }
-  if (task.meta.plan && task.meta.item) parts.push('## 规划', `- 规划：${task.meta.plan}\n- 条目：${task.meta.item}`);
+/** Render pure human-readable `task.md`: only title, requirements and optional design (no HTML metadata comments). */
+export function renderTaskDocument(task: Pick<FlowTask, 'title' | 'requirement' | 'design'>): string {
+  const parts = [`# ${task.title}`, '## 需求', task.requirement.trim()];
   if (task.design.trim()) parts.push('## 设计', task.design.trim());
-  parts.push('## 确认', renderConfirmations(task.confirmations) || '尚无确认。');
-  parts.push('## 验证', renderVerifications(task.verifications) || '尚无验证。');
-  if (task.review) parts.push('## 评审', renderReview(task.review));
-  if (task.closures.length) parts.push('## 关闭', renderClosures(task.closures));
-  const closedSelfCheck = '任务已结束；如需复核，运行 check；继续修改前先运行 reopen。';
-  parts.push('## 自检', terminalStage(task) ? closedSelfCheck : selfCheck.trim() || '交付前运行 check；验收后运行 accept。');
   return `${parts.join('\n\n').trimEnd()}\n`;
 }
 
-export async function writeTask(root: string, id: string, before: string, after: string,
-  preExisting?: Record<string, string>): Promise<void> {
+/** Render human-friendly formatted `state.json` with summary & stages up front for direct reading. */
+export function renderTaskState(
+  task: Pick<
+    FlowTask,
+    'meta' | 'title' | 'stages' | 'confirmations' | 'verifications' | 'review' | 'closures' | 'updatedAt' | 'snapshotStage' | 'snapshotStageReason'
+  >,
+): string {
+  const state: TaskState = {
+    version: STATE_VERSION,
+    id: task.meta.id,
+    title: task.title,
+    type: task.meta.type,
+    size: task.meta.size,
+    stage: task.snapshotStage,
+    stageReason: task.snapshotStageReason,
+    createdAt: task.meta.created,
+    updatedAt: task.updatedAt,
+    base: task.meta.base,
+    scope: task.meta.scope,
+    format: 'structured',
+    ...(task.meta.plan && task.meta.item ? { plan: task.meta.plan, item: task.meta.item } : {}),
+    ...(task.meta.slug ? { slug: task.meta.slug } : {}),
+    ...(task.meta.summary ? { summary: task.meta.summary } : {}),
+    ...(task.meta.requirementFile ? { requirementFile: task.meta.requirementFile } : {}),
+    stages: task.stages,
+    confirmations: task.confirmations,
+    verifications: task.verifications,
+    review: task.review,
+    closures: task.closures,
+  };
+  return `${JSON.stringify(state, null, 2)}\n`;
+}
+
+/** Write ONLY `state.json` (never mutating `task.md`) and mirror to sibling worktrees that already have it. */
+export async function writeTaskState(
+  root: string,
+  id: string,
+  before: string,
+  after: string,
+  preExisting?: Record<string, string>,
+): Promise<void> {
   const primary = await resolveProjectRoot(root);
-  // Sidecars stay on primary `.tiller/local/<id>/`; task.md stays on the active checkout.
   if (preExisting) await writePreExisting(primary, id, preExisting);
-  const relative = taskPath(id);
+  const relative = taskStatePath(id);
   if (before !== after) await applyChanges(root, [{ path: relative, before, after }]);
   const targets = new Set(await taskWorktreePaths(primary, id));
-  // Do not recreate a primary task seed when the active checkout is a worktree.
   if (path.resolve(root) === path.resolve(primary)) targets.add(primary);
-  // Refresh an existing primary copy (e.g. after merge); never create a new untracked seed.
   else if (await readTextIfExists(primary, relative) !== null) targets.add(primary);
   for (const target of targets) {
     if (path.resolve(target) === path.resolve(root)) continue;
@@ -920,11 +987,18 @@ export function retryStopMessage(stop: RetryStop): string {
 
 export function deliverySubject(task: FlowTask, commit: string): string {
   return sha(JSON.stringify({
-    requirements: requirementsSubject(task), design: task.design.trim() ? designSubject(task) : null,
-    commit, criteria: task.criteria.map(item => {
+    requirements: requirementsSubject(task),
+    design: task.design.trim() ? designSubject(task) : null,
+    commit,
+    criteria: task.criteria.map(item => {
       const run = latestVerification(task, item.id);
       return [item.id, run ? { test: run.test, cases: run.cases, command: run.command, result: run.result, tree: run.tree } : null];
     }),
+    review: task.review ? {
+      by: task.review.by,
+      at: task.review.at,
+      findings: task.review.findings.map(item => ({ id: item.id, blocking: item.blocking, resolved: item.resolved })),
+    } : null,
   }));
 }
 
@@ -934,12 +1008,13 @@ export function expectedSubject(task: FlowTask, gate: FlowGate, commit: string):
   return deliverySubject(task, commit);
 }
 
-/** Task records live in the task worktree while open; after close they may sit on primary. */
+/** Discover task IDs backed by `state.json` on primary or active task worktrees (skips legacy comment-only directories). */
 export async function discoverTaskIds(primary: string): Promise<string[]> {
   const ids = new Set<string>();
   try {
     for (const entry of await readdir(path.join(primary, TASK_DIRECTORY), { withFileTypes: true })) {
-      if (entry.isDirectory()) ids.add(entry.name);
+      if (!entry.isDirectory()) continue;
+      if (await readTextIfExists(primary, taskStatePath(entry.name)) !== null) ids.add(entry.name);
     }
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
@@ -949,10 +1024,27 @@ export async function discoverTaskIds(primary: string): Promise<string[]> {
       if (!entry.isDirectory() || entry.name.startsWith('.')) continue;
       const id = entry.name;
       for (const rel of [
-        `.tiller/local/${id}/worktrees/${TASK_DIRECTORY}/${id}/${TASK_FILE}`,
-        `.tiller/local/${id}/worktrees/management/${TASK_DIRECTORY}/${id}/${TASK_FILE}`,
+        `.tiller/local/${id}/worktrees/${TASK_DIRECTORY}/${id}/${TASK_STATE_FILE}`,
+        `.tiller/local/${id}/worktrees/management/${TASK_DIRECTORY}/${id}/${TASK_STATE_FILE}`,
       ]) {
         if (await readTextIfExists(primary, rel) !== null) { ids.add(id); break; }
+      }
+    }
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+  }
+  return [...ids].sort((a, b) => a.localeCompare(b));
+}
+
+/** Discover legacy task directories under `.tiller/task/` that have `task.md` but lack `state.json`. */
+export async function discoverLegacyTaskIds(primary: string): Promise<string[]> {
+  const ids = new Set<string>();
+  try {
+    for (const entry of await readdir(path.join(primary, TASK_DIRECTORY), { withFileTypes: true })) {
+      if (!entry.isDirectory()) continue;
+      const hasState = await readTextIfExists(primary, taskStatePath(entry.name)) !== null;
+      if (!hasState && await readTextIfExists(primary, taskPath(entry.name)) !== null) {
+        ids.add(entry.name);
       }
     }
   } catch (error) {

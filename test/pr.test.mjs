@@ -663,14 +663,15 @@ test('CASE-359 verify numbers after the maximum run and PR marks only the curren
   assert.notEqual(first.status, 0);
   assert.equal(first.data.entries[0].result, 'failed');
 
-  const record = `.tiller/task/${id}/task.md`;
-  put(checkout, record, read(checkout, record).replace(/^### run-1$/mu, '### run-5'));
+  const statePath = `.tiller/task/${id}/state.json`;
+  const state = JSON.parse(read(checkout, statePath));
+  state.verifications[0].id = 'run-5';
+  put(checkout, statePath, `${JSON.stringify(state, null, 2)}\n`);
   put(checkout, testPath, `import assert from 'node:assert/strict';\nimport test from 'node:test';\ntest('${testName}', () => assert.equal(1, 1));\n`);
   const second = cli(checkout, 'verify', id, '--criterion', 'AC-1', '--test', `${testPath}::${testName}`);
   assert.equal(second.status, 0, second.stderr || JSON.stringify(second.data));
-  const current = read(checkout, record);
-  assert.match(current, /^### run-5$/mu);
-  assert.match(current, /^### run-6$/mu);
+  const currentState = JSON.parse(read(checkout, statePath));
+  assert.deepEqual(currentState.verifications.map(item => item.id), ['run-5', 'run-6']);
 
   commitAll(checkout, 'test(workflow): 当前验证夹具');
   acceptTaskForPr(checkout, id);
@@ -814,13 +815,13 @@ test('CASE-216 pr blocks uncommitted task records and lists relative paths', asy
   const wt = taskCheckout(root, id);
   acceptTaskForPr(wt, id);
 
-  const taskPath = `.tiller/task/${id}/task.md`;
-  put(wt, taskPath, `${read(wt, taskPath)}\n<!-- 临时任务记录改动 -->\n`);
+  const statePath = `.tiller/task/${id}/state.json`;
+  put(wt, statePath, `${read(wt, statePath)}\n`);
   const taskDirty = failure(cli(wt, 'pr', id, '--draft-only'));
   assert.equal(taskDirty.error.code, 'PR_TASK_RECORDS_DIRTY');
-  assert.ok(taskDirty.error.message.includes(taskPath), taskDirty.error.message);
+  assert.ok(taskDirty.error.message.includes(statePath), taskDirty.error.message);
 
-  git(wt, 'add', taskPath);
+  git(wt, 'add', statePath);
   git(wt, 'commit', '--quiet', '-m', 'chore(workflow): 记录任务');
 
   const casePath = '.tiller/cases/modules/workflow/behavior.md';

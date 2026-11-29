@@ -1677,3 +1677,27 @@ runGit 统一设置 LC_ALL 与 GIT_TERMINAL_PROMPT=0，TillerError 保留 code/s
 ### 预期结果
 
 所有既有公开函数与流程行为保持兼容且 src/flow.ts 行数显著下降
+
+## CASE-380 resume 与 stats 消费 state.json、跳过旧目录并支持多维筛选与报错
+
+- 类型：interface
+- 优先级：high
+- 模块：workflow
+- 关联 AC：AC-4
+- 需求：`.tiller/specs/modules/workflow/task-state-stats.md`
+
+### 前置条件
+
+- 工程含多个不同类型与状态的 state.json 任务及无 state.json 的历史目录
+
+### 步骤
+
+1. 运行 tiller resume、tiller stats 及组合过滤参数，并对旧任务编号显式执行 resume/check
+
+### 输入
+
+- 组合过滤参数 type/size/stage/since/until/json 及历史旧任务编号
+
+### 预期结果
+
+扫描跳过无 state.json 历史目录并计入 skippedLegacy；显式操作旧任务报 LEGACY_TASK_UNSUPPORTED；stats 准确输出分布与 stageHealth

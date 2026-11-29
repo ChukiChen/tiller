@@ -39,7 +39,8 @@ function isWithin(target: string, parent: string): boolean {
 }
 
 async function hasTaskRecord(root: string, id: string): Promise<boolean> {
-  return await exists(path.join(root, '.tiller/task', id, 'task.md'));
+  return await exists(path.join(root, '.tiller/task', id, 'state.json'))
+    || await exists(path.join(root, '.tiller/task', id, 'task.md'));
 }
 
 function taskWorktreeContainers(primary: string, id: string): string[] {

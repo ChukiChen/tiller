@@ -70,7 +70,7 @@ function editTask(root, id, change) {
 
 function addAcceptance(root, id, line) {
   editTask(root, id, content => content.replace(
-    /(^### 验收条件\s*\n[\s\S]*?)(?=^##\s)/mu,
+    /(^### 验收条件\s*\n[\s\S]*?)(?=^##\s|$)/mu,
     (_match, block) => `${String(block).trimEnd()}\n${line}\n\n`,
   ));
 }

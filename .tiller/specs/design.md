@@ -12,12 +12,14 @@
 | `src/errors.ts` | 统一错误类型 `TillerError` 与错误码抛出辅助 `fail` |
 | `src/git.ts` | 统一非交互 Git 子进程封装（`LC_ALL=C`、`GIT_TERMINAL_PROMPT=0`） |
 | `src/init-baseline.ts` | 初始化 worktree、基线元信息、PR/MR 尝试与本地降级 |
-| `src/flow-types.ts` | 任务流程共享常量与类型定义 |
-| `src/flow-doc.ts` | 任务记录解析、渲染、规格挂载、确认摘要与任务发现 |
+| `src/flow-types.ts` | 任务流程共享常量、环节记录与 `TaskState` 类型定义 |
+| `src/flow-stages.ts` | 11 类任务 × 两种规模声明式环节配置表与 7 个标准环节原语同步 |
+| `src/flow-doc.ts` | 纯人读 `task.md` 与 `state.json` 解析、渲染、规格挂载、确认摘要与任务发现 |
 | `src/flow-git.ts` | 代码树摘要、基线差异、测试弱化检测与任务记录提交 |
-| `src/flow-check.ts` | 阶段推导、逐条验收评估与只读自检（`inspectFlow`/`checkFlow`） |
+| `src/flow-check.ts` | 环节级门禁评估、实时防伪核验与只读自检（`inspectFlow`/`checkFlow`） |
 | `src/flow-verify.ts` | 测试适配器执行、私有报告核实、日志与基线验证（`verifyFlow`） |
 | `src/flow.ts` | task 的 start/resume/confirm/review/accept/release/close/reopen 编排并重导出全部公开 API |
+| `src/stats.ts` | 只读跨任务统计（`statsFlow`）：扫描 `state.json` 输出分布与环节健康度 |
 | `src/release.ts` | 只读发布门禁：验收提交、元数据、受管资源、README/版本和范围清洁度 |
 | `src/test-output.ts` | 测试运行适配器注册、node:test 命令构造与私有报告核实 |
 | `src/test-reporter.ts` | 只输出测试事件与总结的私有 JSONL 报告器 |

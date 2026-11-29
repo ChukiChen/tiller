@@ -1,15 +1,13 @@
 import type { CaseLibrary } from './cases.js';
 import type { ReleaseChecklist } from './release.js';
 
-export const MARKER_PREFIX = '<!-- tiller-task:v1 ';
-export const MARKER_SUFFIX = ' -->';
-export const FLOW_VERSION = 1;
+export const STATE_VERSION = 2;
 export const DEFAULT_TYPE = 'feature';
 export const TYPES = [
   'requirements', 'analysis', 'research', 'feature', 'bugfix', 'improvement',
   'review', 'validation', 'documentation', 'migration', 'operations',
 ] as const;
-export const CODE_TYPES = new Set(['feature', 'bugfix', 'improvement', 'migration', 'operations']);
+export const CODE_TYPES = new Set<FlowType>(['feature', 'bugfix', 'improvement', 'migration', 'operations']);
 export const CONFIRMATION_GATES = ['requirements', 'design', 'acceptance'] as const;
 export const CONFIRMATION_OBJECTS: Record<FlowGate, string> = {
   requirements: '需求正文（目标、范围与验收条件）',
@@ -23,9 +21,11 @@ export const CONFIRMATION_LABELS: Record<FlowGate, string> = {
 };
 export const RESULTS = ['passed', 'failed', 'skipped'] as const;
 export const FLOW_STAGES = ['已开始', '需求已确认', '设计已确认', '已验证', '已验收', '已关闭', '已放弃'] as const;
+export const STAGE_IDS = ['requirements', 'design', 'cases', 'baseline-fail', 'verify', 'review', 'acceptance'] as const;
+export const STAGE_STATUSES = ['pending', 'in_progress', 'passed', 'failed', 'invalidated', 'skipped'] as const;
 export const TASK_DIRECTORY = '.tiller/task';
 export const TASK_FILE = 'task.md';
-// Historical task text stays readable; retired launcher/runtime, confirmation and verification sidecars are not parsed.
+export const TASK_STATE_FILE = 'state.json';
 export const HISTORICAL_TASK_DIRECTORY = '.tiller/work';
 export const STABLE_REQUIREMENT_PREFIX = '.tiller/specs/';
 
@@ -34,13 +34,76 @@ export type FlowSize = 'small' | 'standard';
 export type FlowGate = typeof CONFIRMATION_GATES[number];
 export type FlowResult = typeof RESULTS[number];
 export type FlowStage = typeof FLOW_STAGES[number];
+export type StageId = typeof STAGE_IDS[number];
+export type StageStatus = typeof STAGE_STATUSES[number];
 export type FlowCloseStatus = 'closed' | 'abandoned';
 
-export interface FlowMeta {
-  version: 1; id: string; type: FlowType; size: FlowSize; created: string; base: string; scope: string[]; preExisting: Record<string, string>;
-  format?: 'structured';
-  plan?: string; item?: string; slug?: string; summary?: string; requirementFile?: string;
+export interface StageEvidence {
+  by?: string;
+  commit?: string;
+  subject?: string;
+  tree?: string;
+  runs?: number;
+  coveredCriteria?: number;
+  totalCriteria?: number;
+  openBlockers?: number;
+  baseline?: string;
 }
+
+export interface TaskStageRecord {
+  id: StageId;
+  name: string;
+  required: boolean;
+  status: StageStatus;
+  attempts: number;
+  updatedAt?: string;
+  completedAt?: string;
+  summary: string;
+  evidence?: StageEvidence;
+}
+
+export interface FlowMeta {
+  version: 2;
+  id: string;
+  type: FlowType;
+  size: FlowSize;
+  created: string;
+  base: string;
+  scope: string[];
+  preExisting: Record<string, string>;
+  format: 'structured';
+  plan?: string;
+  item?: string;
+  slug?: string;
+  summary?: string;
+  requirementFile?: string;
+}
+
+export interface TaskState {
+  version: 2;
+  id: string;
+  title: string;
+  type: FlowType;
+  size: FlowSize;
+  stage: FlowStage;
+  stageReason: string;
+  createdAt: string;
+  updatedAt: string;
+  base: string;
+  scope: string[];
+  format: 'structured';
+  plan?: string;
+  item?: string;
+  slug?: string;
+  summary?: string;
+  requirementFile?: string;
+  stages: TaskStageRecord[];
+  confirmations: FlowConfirmation[];
+  verifications: FlowVerification[];
+  review: FlowReview | null;
+  closures: FlowClosure[];
+}
+
 export interface FlowCriterion { id: string; text: string }
 export interface FlowConfirmation {
   gate: FlowGate; object: string; quote: string; by?: string; commit: string; subject: string; at: string;
@@ -60,9 +123,24 @@ export interface FlowReviewFinding {
 }
 export interface FlowReview { by: string; at: string; findings: FlowReviewFinding[] }
 export interface FlowTask {
-  meta: FlowMeta; title: string; requirement: string; design: string; criteria: FlowCriterion[];
-  confirmations: FlowConfirmation[]; verifications: FlowVerification[]; closures: FlowClosure[];
-  review: FlowReview | null; content: string; path: string; preExistingIssue?: string;
+  meta: FlowMeta;
+  title: string;
+  requirement: string;
+  design: string;
+  criteria: FlowCriterion[];
+  stages: TaskStageRecord[];
+  confirmations: FlowConfirmation[];
+  verifications: FlowVerification[];
+  closures: FlowClosure[];
+  review: FlowReview | null;
+  updatedAt: string;
+  snapshotStage: FlowStage;
+  snapshotStageReason: string;
+  content: string;
+  path: string;
+  stateContent: string;
+  statePath: string;
+  preExistingIssue?: string;
 }
 export interface TaskStage { stage: FlowStage; reason: string }
 
@@ -88,7 +166,12 @@ export interface RetryStop {
 }
 
 export interface FlowCheck {
-  id: string; ready: boolean; issues: string[]; warnings: string[]; criteria: { id: string; covered: boolean; test?: string; cases?: string[]; result?: string; commit?: string }[];
+  id: string;
+  ready: boolean;
+  issues: string[];
+  warnings: string[];
+  stages: TaskStageRecord[];
+  criteria: { id: string; covered: boolean; test?: string; cases?: string[]; result?: string; commit?: string }[];
   confirmations: { gate: FlowGate; confirmed: boolean; quote?: string; by?: string; commit: string; issue?: string }[];
   acceptance: { confirmed: boolean; quote?: string; by?: string; commit?: string };
   changedOutsideScope: string[];

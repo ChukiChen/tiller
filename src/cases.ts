@@ -491,8 +491,20 @@ export function caseSkeleton(runner: string, id: string, title: string, expected
 
 async function assertTaskExists(root: string, taskId: string): Promise<void> {
   validateTaskId(taskId);
-  const content = await readTextIfExists(root, `.tiller/task/${taskId}/task.md`);
-  if (content === null || !content.includes(`<!-- tiller-task:v1 {"version":1,"id":"${taskId}"`)) {
+  const stateContent = await readTextIfExists(root, `.tiller/task/${taskId}/state.json`);
+  const docContent = await readTextIfExists(root, `.tiller/task/${taskId}/task.md`);
+  if (stateContent === null && docContent === null) {
+    throw Object.assign(new Error(`任务 ${taskId} 不存在或不是当前格式；先执行 start。`), { code: 'TASK_NOT_FOUND' });
+  }
+  if (stateContent === null) {
+    throw Object.assign(new Error(`任务 ${taskId} 缺少 state.json；旧版注释任务格式已不再支持，请使用当前版本重新创建任务。`), { code: 'LEGACY_TASK_UNSUPPORTED' });
+  }
+  let parsed: Record<string, unknown> | null = null;
+  try {
+    const raw = JSON.parse(stateContent) as unknown;
+    if (raw && typeof raw === 'object' && !Array.isArray(raw)) parsed = raw as Record<string, unknown>;
+  } catch { /* Handled below. */ }
+  if (!parsed || parsed.version !== 2 || parsed.id !== taskId || docContent === null) {
     throw Object.assign(new Error(`任务 ${taskId} 不存在或不是当前格式；先执行 start。`), { code: 'TASK_NOT_FOUND' });
   }
 }
