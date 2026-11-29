@@ -1,6 +1,6 @@
 # 任务状态文件、类型环节矩阵与统计命令
 
-<!-- tiller-task:v1 {"version":1,"id":"20261129-task-state-stats","type":"feature","size":"standard","created":"2026-11-29T04:13:09.279Z","base":"72236b635d8c77c65db7bc705b7c1c2367f24940","scope":["src","test","resources",".tiller/specs",".tiller/cases",".tiller/rules",".tiller/context",".tiller/usage.md",".tiller/index.md","AGENTS.md",".tiller/task"],"format":"structured","slug":"task-state-stats","summary":"纯分离 state.json、11类声明式环节矩阵与 stats 统计"} -->
+<!-- tiller-task:v1 {"version":1,"id":"20261129-task-state-stats","type":"feature","size":"standard","created":"2026-11-29T04:13:09.279Z","base":"72236b635d8c77c65db7bc705b7c1c2367f24940","scope":["src","test","resources","scripts",".tiller/specs",".tiller/cases",".tiller/rules",".tiller/context",".tiller/usage.md",".tiller/index.md",".tiller/project.json","AGENTS.md",".tiller/task"],"format":"structured","slug":"task-state-stats","summary":"纯分离 state.json、11类声明式环节矩阵与 stats 统计"} -->
 
 ## 需求
 
@@ -96,11 +96,11 @@
 
 | 部分 | 确认人 | 时间 | 短提交 | 原话 |
 | --- | --- | --- | --- | --- |
-| 需求 | ChukiChen | 2026-11-29T04:18:16.938Z | 72236b635d8c | 确认需求 |
 | 设计 | ChukiChen | 2026-11-29T04:20:55.477Z | e387faa44248 | 确认 |
+| 需求 | ChukiChen | 2026-11-29T07:17:16.349Z | 9f7030a9731b | 同意将 scripts/package-smoke.mjs 与 .tiller/project.json 纳入本次任务范围 |
 
-<!-- tiller-confirm:v1 {"gate":"requirements","object":"需求正文（目标、范围与验收条件）","subject":"70bbc35365bbe5ad40ccf78a48eae629581446c2a983e1c57b11d22d790c6563","commit":"72236b635d8c77c65db7bc705b7c1c2367f24940","by":"ChukiChen","quote":"确认需求","at":"2026-11-29T04:18:16.938Z"} -->
 <!-- tiller-confirm:v1 {"gate":"design","object":"设计正文","subject":"fe755fd2776beb14f151ce5f97a4a85c906a99dc85452a21423ce5ab2786b6a7","commit":"e387faa44248c551720bfaa9bb3b2be5ddd65ff5","by":"ChukiChen","quote":"确认","at":"2026-11-29T04:20:55.477Z"} -->
+<!-- tiller-confirm:v1 {"gate":"requirements","object":"需求正文（目标、范围与验收条件）","subject":"547628f3548fec0183e1fbd24ebecc6d428f4763211516eb88e784e5437f56fb","commit":"9f7030a9731b61ebc57f47b4aeea0afcea088d51","by":"ChukiChen","quote":"同意将 scripts/package-smoke.mjs 与 .tiller/project.json 纳入本次任务范围","at":"2026-11-29T07:17:16.349Z"} -->
 
 ## 验证
 
