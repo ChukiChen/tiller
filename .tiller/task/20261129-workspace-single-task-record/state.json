@@ -4,10 +4,10 @@
   "title": "workspace 模式任务记录仅落管理仓 worktree",
   "type": "bugfix",
   "size": "small",
-  "stage": "需求已确认",
-  "stageReason": "需求确认有效，等待验证。",
+  "stage": "已验证",
+  "stageReason": "验证有效，等待交付验收。",
   "createdAt": "2026-11-29T07:49:02.303Z",
-  "updatedAt": "2026-11-29T07:51:03.331Z",
+  "updatedAt": "2026-11-29T08:15:00.347Z",
   "base": "47b8c5016e8c8f20b4f8fd5d10d250e863dbfc78",
   "scope": [
     "src",
@@ -26,8 +26,8 @@
       "status": "passed",
       "attempts": 1,
       "updatedAt": "2026-11-29T07:51:03.331Z",
-      "summary": "ChukiChen 已确认（47b8c5016e8c）",
       "completedAt": "2026-11-29T07:51:03.331Z",
+      "summary": "ChukiChen 已确认（47b8c5016e8c）",
       "evidence": {
         "by": "ChukiChen",
         "commit": "47b8c5016e8c8f20b4f8fd5d10d250e863dbfc78",
@@ -38,28 +38,44 @@
       "id": "cases",
       "name": "用例设计",
       "required": true,
-      "status": "pending",
+      "status": "passed",
       "attempts": 0,
       "updatedAt": "2026-11-29T07:49:02.303Z",
-      "summary": "待补充全局用例"
+      "summary": "全部 3 条 AC 已关联全局用例",
+      "evidence": {
+        "coveredCriteria": 3,
+        "totalCriteria": 3
+      }
     },
     {
       "id": "baseline-fail",
       "name": "基线失败先行",
       "required": true,
-      "status": "pending",
-      "attempts": 0,
-      "updatedAt": "2026-11-29T07:49:02.303Z",
-      "summary": "待执行基线失败验证"
+      "status": "passed",
+      "attempts": 1,
+      "updatedAt": "2026-11-29T07:53:12.606Z",
+      "completedAt": "2026-11-29T07:53:12.606Z",
+      "summary": "基线失败已核实（test/task-worktrees.test.mjs::CASE-381 workspace start 仅在管理仓 worktree 创建任务记录且不污染业务仓）",
+      "evidence": {
+        "baseline": "47b8c5016e8c8f20b4f8fd5d10d250e863dbfc78",
+        "runs": 1
+      }
     },
     {
       "id": "verify",
       "name": "测试验证",
       "required": true,
-      "status": "pending",
-      "attempts": 0,
-      "updatedAt": "2026-11-29T07:49:02.303Z",
-      "summary": "待执行验证"
+      "status": "passed",
+      "attempts": 3,
+      "updatedAt": "2026-11-29T08:15:00.347Z",
+      "completedAt": "2026-11-29T08:15:00.347Z",
+      "summary": "3/3 条 AC 验证通过并核实",
+      "evidence": {
+        "coveredCriteria": 3,
+        "totalCriteria": 3,
+        "runs": 3,
+        "tree": "9634c45cf3004cead558ba2dccc75313f2687ac71f7dc0e1452897c0d1412d5b"
+      }
     },
     {
       "id": "review",
@@ -91,7 +107,78 @@
       "at": "2026-11-29T07:51:03.331Z"
     }
   ],
-  "verifications": [],
+  "verifications": [
+    {
+      "id": "run-1",
+      "criterion": "AC-1",
+      "test": "test/task-worktrees.test.mjs::CASE-381 workspace start 仅在管理仓 worktree 创建任务记录且不污染业务仓",
+      "command": "node '--test-name-pattern=^CASE-381 workspace start 仅在管理仓 worktree 创建任务记录且不污染业务仓$' --test-reporter=./.tiller/local/verify-4wHqFZ/reporter.mjs --test-reporter-destination=.tiller/local/verify-4wHqFZ/report.jsonl test/task-worktrees.test.mjs",
+      "result": "failed",
+      "cases": [
+        "CASE-381"
+      ],
+      "exitCode": 1,
+      "commit": "d55b0d79882e521db7e0a59a8b6fec31ebc4ff3e",
+      "at": "2026-11-29T07:53:12.606Z",
+      "tree": "be8747de37d33da9551e0f79ce17a15e4e2122a0926c15ac145afa80bf2fdbd0",
+      "source": "executed",
+      "evidence": "verified",
+      "expectFail": true,
+      "baseline": "47b8c5016e8c8f20b4f8fd5d10d250e863dbfc78",
+      "log": ".tiller/local/20261129-workspace-single-task-record/logs/run-2.log"
+    },
+    {
+      "id": "run-2",
+      "criterion": "AC-1",
+      "test": "test/task-worktrees.test.mjs::CASE-381 workspace start 仅在管理仓 worktree 创建任务记录且不污染业务仓",
+      "command": "node '--test-name-pattern=^CASE-381 workspace start 仅在管理仓 worktree 创建任务记录且不污染业务仓$' --test-reporter=./.tiller/local/verify-dbzTvX/reporter.mjs --test-reporter-destination=.tiller/local/verify-dbzTvX/report.jsonl test/task-worktrees.test.mjs",
+      "result": "passed",
+      "cases": [
+        "CASE-381"
+      ],
+      "exitCode": 0,
+      "commit": "eed706d189ef23706fed761ad992720f2b66b638",
+      "at": "2026-11-29T08:14:41.196Z",
+      "tree": "9634c45cf3004cead558ba2dccc75313f2687ac71f7dc0e1452897c0d1412d5b",
+      "source": "executed",
+      "evidence": "verified",
+      "log": ".tiller/local/20261129-workspace-single-task-record/logs/run-5.log"
+    },
+    {
+      "id": "run-3",
+      "criterion": "AC-2",
+      "test": "test/task-worktrees.test.mjs::CASE-382 workspace 状态写操作仅刷新管理仓 worktree 不向业务仓同步 state.json",
+      "command": "node '--test-name-pattern=^CASE-382 workspace 状态写操作仅刷新管理仓 worktree 不向业务仓同步 state\\.json$' --test-reporter=./.tiller/local/verify-DPGGcR/reporter.mjs --test-reporter-destination=.tiller/local/verify-DPGGcR/report.jsonl test/task-worktrees.test.mjs",
+      "result": "passed",
+      "cases": [
+        "CASE-382"
+      ],
+      "exitCode": 0,
+      "commit": "eed706d189ef23706fed761ad992720f2b66b638",
+      "at": "2026-11-29T08:14:50.845Z",
+      "tree": "9634c45cf3004cead558ba2dccc75313f2687ac71f7dc0e1452897c0d1412d5b",
+      "source": "executed",
+      "evidence": "verified",
+      "log": ".tiller/local/20261129-workspace-single-task-record/logs/run-6.log"
+    },
+    {
+      "id": "run-4",
+      "criterion": "AC-3",
+      "test": "test/task-worktrees.test.mjs::CASE-383 workspace 业务仓 worktree 目录内执行命令稳定解析回管理仓 worktree",
+      "cases": [
+        "CASE-383"
+      ],
+      "command": "node '--test-name-pattern=^CASE-383 workspace 业务仓 worktree 目录内执行命令稳定解析回管理仓 worktree$' --test-reporter=./.tiller/local/verify-qgeZkj/reporter.mjs --test-reporter-destination=.tiller/local/verify-qgeZkj/report.jsonl test/task-worktrees.test.mjs",
+      "result": "passed",
+      "exitCode": 0,
+      "commit": "eed706d189ef23706fed761ad992720f2b66b638",
+      "at": "2026-11-29T08:15:00.347Z",
+      "tree": "9634c45cf3004cead558ba2dccc75313f2687ac71f7dc0e1452897c0d1412d5b",
+      "source": "executed",
+      "evidence": "verified",
+      "log": ".tiller/local/20261129-workspace-single-task-record/logs/run-7.log"
+    }
+  ],
   "review": null,
   "closures": []
 }
