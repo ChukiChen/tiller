@@ -31,6 +31,9 @@
 - AC-3：acceptFlow 消除双跑自检，evaluateFlow 与 releaseChecklist 复用单次只读 Git 快照且严格串行
 - AC-4：project-root、worktree、startFlow、commitTaskRecords 与 init-baseline 削减重复串行 git 与冗余身份查询并保持边界语义不变
 - AC-5：新增覆盖 AC-1 至 AC-4 的自动化测试与全局用例，lint/typecheck/build 无回归并输出同等 concurrency=2 下的量化提速对比
+- AC-6：pr、branch-cleanup 交付链路消除重复串行 git，cli.ts 按子命令动态懒加载降低冷启动耗时
+- AC-7：测试层通过常驻单子进程 CLI 桥与进程级夹具模板复用、懒启动 git-origin 及精简 syncFixturePaths 消除冷启动与重复搭建，保持默认 concurrency=2 且不弱化测试
+- AC-8：AC-1 至 AC-8 全套用例与 lint/typecheck/build/check 全部通过，输出原始基线、阶段一与最终同等 concurrency=2 下的完整量化对比且零新增回归
 
 ### 异常与边界
 
@@ -44,6 +47,9 @@
 - AC-3: acceptFlow 消除双跑自检，evaluateFlow 与 releaseChecklist 复用单次只读 Git 快照且严格串行
 - AC-4: project-root、worktree、startFlow、commitTaskRecords 与 init-baseline 削减重复串行 git 与冗余身份查询并保持边界语义不变
 - AC-5: 新增覆盖 AC-1 至 AC-4 的自动化测试与全局用例，lint/typecheck/build 无回归并输出同等 concurrency=2 下的量化提速对比
+- AC-6: pr、branch-cleanup 交付链路消除重复串行 git，cli.ts 按子命令动态懒加载降低冷启动耗时
+- AC-7: 测试层通过常驻单子进程 CLI 桥与进程级夹具模板复用、懒启动 git-origin 及精简 syncFixturePaths 消除冷启动与重复搭建，保持默认 concurrency=2 且不弱化测试
+- AC-8: AC-1 至 AC-8 全套用例与 lint/typecheck/build/check 全部通过，输出原始基线、阶段一与最终同等 concurrency=2 下的完整量化对比且零新增回归
 
 ## 设计
 
@@ -65,6 +71,12 @@
    - `acceptFlow` 保留 `resolveTaskCheckout` 入口契约，在单次工程锁内仅执行一次 `readTask`、`specMountIssues` 与 `evaluateFlow`，再直接写入并提交验收确认，彻底消除双跑。
    - `resolveProjectRoot` 先检查候选目录 `.git`：`isDirectory()` 且位于 `/.tiller/local/` 之外直接返回主检出（0 次 `git`）；linked worktree 的 `.git` 为文本文件 `gitdir: .../.git/worktrees/<name>` 时直接反推主仓根并核验 `.tiller/project.json`（0 次 `git`）；非标准或嵌套布局回退原有 `git` 解析逻辑。
    - `assertRepository` 正常路径以单次 `git rev-parse --is-inside-work-tree --show-toplevel HEAD^{commit}` 替代 3 次串行调用；`startFlow` 复⽤初次 `changedFiles` 结果给 `mirrorPrimaryDirtyIntoWorktree`；`cleanupTaskWorktrees` 去掉每棵 worktree 拆除后多余的逐次 `worktree prune`（保留末尾按源仓去重的统一 `prune`）；`assertInitEnvironment` 与 `createInitBaseline` 合并 3 次 `rev-parse` 并避免重复探测。
+5. **交付热路径精简与 CLI 动态懒加载（`src/pr.ts`、`src/branch-cleanup.ts`、`src/cli.ts`）**：
+   - `uncommittedTaskRecords` 改用单次 `git --no-optional-locks status --porcelain=v1 -z -uall -- <recordPaths>`（主仓残留检查若无 `.tiller/task/<id>` 目录则直接跳过 `git`）；`pullRequestFlow` 与 `draftPullRequest` 共享一次 `resolveTaskCheckout`；`branch-cleanup.ts` 用单次 `git branch --list` 合并分支存在与当前分支检查，且 `deleteRemote` 不再重复查询 `git remote get-url origin`。
+   - `src/cli.ts` 改为按子命令动态 `import()`，避免 `--version`/`--help`/单命令执行加载全部模块图。
+6. **测试层零冷启动税与夹具模板复用（`test/helpers.mjs`、`test/cli-worker.mjs`、`test/cli-runner.mjs` 及高频后置 E2E 文件）**：
+   - `helpers.mjs` 通过单个常驻 CLI 子进程桥（`worker_threads` + `Atomics.wait` 转发至单个常驻 Node 子进程，保留完整 `process.chdir`/`process.env`/`stdout`/`stderr` 与退出码语义）替代 `cli()` 的 595 次冷启动；原有 `spawnCaptured`/`cliAt` 真实冷启动契约测试全部保留。
+   - 进程级缓存空基线模板（`fixture`）与去绝对路径的已初始化模板（`initializedFixture`），懒启动 `git-origin-server`，精简 `syncFixturePaths` 跳过非 `repositories/` 递归 `chmod`；迁移 `pr.test.mjs`、`flow-cli.test.mjs`、`review-release.test.mjs`、`flow-hardening.test.mjs`、`gap-closure.test.mjs` 等后置测试复用初始化模板并去除 `setupRepository` 重复 `git init`。
 
 ### 失败处理
 
@@ -96,15 +108,73 @@
 
 | 部分 | 确认人 | 时间 | 短提交 | 原话 |
 | --- | --- | --- | --- | --- |
-| 需求 | ChukiChen | 2026-11-29T02:25:51.696Z | 2501a842a19a | 确认需求与设计，20261129-test-speed-optimization 清理掉 |
 | 设计 | ChukiChen | 2026-11-29T02:25:54.312Z | 01a2658022f3 | 确认需求与设计，20261129-test-speed-optimization 清理掉 |
+| 需求 | ChukiChen | 2026-11-29T03:23:05.996Z | dfb6b3f1123e | 确认追加需求与设计 |
 
-<!-- tiller-confirm:v1 {"gate":"requirements","object":"需求正文（目标、范围与验收条件）","subject":"c28ffe2611f969ede179c33b9e1061d8b40b2cb5a0d7f3e2ef695f4764c3bb98","commit":"2501a842a19aeeb4a0c22af992ce62228448f2f4","by":"ChukiChen","quote":"确认需求与设计，20261129-test-speed-optimization 清理掉","at":"2026-11-29T02:25:51.696Z"} -->
 <!-- tiller-confirm:v1 {"gate":"design","object":"设计正文","subject":"b2f54e814eaeba1698c74588cfc17d65f2f48ffdab2400a1222f98edf98106c9","commit":"01a2658022f351f1f5c06c24286887dd5ddd29b8","by":"ChukiChen","quote":"确认需求与设计，20261129-test-speed-optimization 清理掉","at":"2026-11-29T02:25:54.312Z"} -->
+<!-- tiller-confirm:v1 {"gate":"requirements","object":"需求正文（目标、范围与验收条件）","subject":"7aad0e960eaf5e6e6baba9bd958efde9f641a7d96891cf338ed22a5ed8f5528f","commit":"dfb6b3f1123eac955248123f210d6a3d5d4a1dbd","by":"ChukiChen","quote":"确认追加需求与设计","at":"2026-11-29T03:23:05.996Z"} -->
 
 ## 验证
 
-尚无验证。
+### run-1
+<!-- tiller-verify:v1 {"command":"node '\u002d\u002dtest-name-pattern=^CASE-368 treeDigest 在 Git 与非 Git 目录保持摘要一致且 O\\(1\\) 调用$' \u002d\u002dtest-reporter=./.tiller/local/verify-ZAu4Fc/reporter.mjs \u002d\u002dtest-reporter-destination=.tiller/local/verify-ZAu4Fc/report.jsonl test/git-hotpath-perf.test.mjs","exitCode":0,"tree":"20bc436b07b14f808c64aa2aa917639862290de496b2ec35445cbe15767f9496","commit":"dfb6b3f1123eac955248123f210d6a3d5d4a1dbd"} -->
+- 条件：AC-1
+- 测试：test/git-hotpath-perf.test.mjs::CASE-368 treeDigest 在 Git 与非 Git 目录保持摘要一致且 O(1) 调用
+- 用例：CASE-368
+- 结果：passed
+- 来源：executed
+- 核实：已核实
+- 日志：.tiller/local/20261129-git-hotpath-perf/logs/run-1.log
+- 提交：dfb6b3f1123e
+- 时间：2026-11-29T03:03:06.995Z
+
+### run-2
+<!-- tiller-verify:v1 {"command":"node '\u002d\u002dtest-name-pattern=^CASE-369 caseChangedSinceBase 按变更剪枝并批量读取基线用例文件$' \u002d\u002dtest-reporter=./.tiller/local/verify-SRcJw3/reporter.mjs \u002d\u002dtest-reporter-destination=.tiller/local/verify-SRcJw3/report.jsonl test/git-hotpath-perf.test.mjs","exitCode":0,"tree":"20bc436b07b14f808c64aa2aa917639862290de496b2ec35445cbe15767f9496","commit":"dfb6b3f1123eac955248123f210d6a3d5d4a1dbd"} -->
+- 条件：AC-2
+- 测试：test/git-hotpath-perf.test.mjs::CASE-369 caseChangedSinceBase 按变更剪枝并批量读取基线用例文件
+- 用例：CASE-369
+- 结果：passed
+- 来源：executed
+- 核实：已核实
+- 日志：.tiller/local/20261129-git-hotpath-perf/logs/run-2.log
+- 提交：dfb6b3f1123e
+- 时间：2026-11-29T03:03:19.976Z
+
+### run-3
+<!-- tiller-verify:v1 {"command":"node '\u002d\u002dtest-name-pattern=^CASE-370 acceptFlow 单次自检且 evaluateFlow 复用纯串行只读 Git 快照$' \u002d\u002dtest-reporter=./.tiller/local/verify-7bEa1b/reporter.mjs \u002d\u002dtest-reporter-destination=.tiller/local/verify-7bEa1b/report.jsonl test/git-hotpath-perf.test.mjs","exitCode":0,"tree":"20bc436b07b14f808c64aa2aa917639862290de496b2ec35445cbe15767f9496","commit":"dfb6b3f1123eac955248123f210d6a3d5d4a1dbd"} -->
+- 条件：AC-3
+- 测试：test/git-hotpath-perf.test.mjs::CASE-370 acceptFlow 单次自检且 evaluateFlow 复用纯串行只读 Git 快照
+- 用例：CASE-370
+- 结果：passed
+- 来源：executed
+- 核实：已核实
+- 日志：.tiller/local/20261129-git-hotpath-perf/logs/run-3.log
+- 提交：dfb6b3f1123e
+- 时间：2026-11-29T03:03:30.092Z
+
+### run-4
+<!-- tiller-verify:v1 {"command":"node '\u002d\u002dtest-name-pattern=^CASE-371 入口热路径削减重复 git 调用并保持多仓与 worktree 边界语义$' \u002d\u002dtest-reporter=./.tiller/local/verify-Ww2cEo/reporter.mjs \u002d\u002dtest-reporter-destination=.tiller/local/verify-Ww2cEo/report.jsonl test/git-hotpath-perf.test.mjs","exitCode":0,"tree":"20bc436b07b14f808c64aa2aa917639862290de496b2ec35445cbe15767f9496","commit":"dfb6b3f1123eac955248123f210d6a3d5d4a1dbd"} -->
+- 条件：AC-4
+- 测试：test/git-hotpath-perf.test.mjs::CASE-371 入口热路径削减重复 git 调用并保持多仓与 worktree 边界语义
+- 用例：CASE-371
+- 结果：passed
+- 来源：executed
+- 核实：已核实
+- 日志：.tiller/local/20261129-git-hotpath-perf/logs/run-4.log
+- 提交：dfb6b3f1123e
+- 时间：2026-11-29T03:03:42.311Z
+
+### run-5
+<!-- tiller-verify:v1 {"command":"node '\u002d\u002dtest-name-pattern=^CASE-372 纯串行热路径优化在无并发改动下保持稳定提速与全套无回归$' \u002d\u002dtest-reporter=./.tiller/local/verify-zSDJDq/reporter.mjs \u002d\u002dtest-reporter-destination=.tiller/local/verify-zSDJDq/report.jsonl test/git-hotpath-perf.test.mjs","exitCode":0,"tree":"20bc436b07b14f808c64aa2aa917639862290de496b2ec35445cbe15767f9496","commit":"dfb6b3f1123eac955248123f210d6a3d5d4a1dbd"} -->
+- 条件：AC-5
+- 测试：test/git-hotpath-perf.test.mjs::CASE-372 纯串行热路径优化在无并发改动下保持稳定提速与全套无回归
+- 用例：CASE-372
+- 结果：passed
+- 来源：executed
+- 核实：已核实
+- 日志：.tiller/local/20261129-git-hotpath-perf/logs/run-5.log
+- 提交：dfb6b3f1123e
+- 时间：2026-11-29T03:03:51.773Z
 
 ## 自检
 
