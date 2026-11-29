@@ -2,7 +2,8 @@ import { lstat, readFile, readdir } from 'node:fs/promises';
 import type { Dirent } from 'node:fs';
 import path from 'node:path';
 import { applyChanges, assertSafePath, readTextIfExists, validateRelativePath, withProjectLock } from './files.js';
-import { resolveTaskCheckout } from './project-root.js';
+import { appendTaskActivity } from './flow-metrics.js';
+import { resolveProjectRoot, resolveTaskCheckout } from './project-root.js';
 import { readProjectMetadata } from './core.js';
 import { validateTaskId } from './task-id.js';
 
@@ -662,6 +663,10 @@ export async function addGlobalCase(rootInput: string, input: AddCaseInput) {
     const after = `${before === null ? header : `${before.trimEnd()}\n\n`}${renderCase({ id, title, kind, priority, modules, criteria, requirements,
       preconditions, steps, inputs, expected })}`;
     await applyChanges(root, [{ path: relative, before, after }]);
+    try {
+      const primary = await resolveProjectRoot(root);
+      await appendTaskActivity(primary, input.task, [{ at: new Date().toISOString(), kind: 'case-add', stage: 'cases' }]);
+    } catch { /* Recording local case activity is best-effort and must not fail case creation. */ }
     return {
       id, title, path: relative, kind, priority, modules, criteria, status: 'pending', runner,
       next: `编写测试并在测试名中引用 ${id}，然后用 verify --criterion <AC-N> --case ${id} 绑定验收条件。`,

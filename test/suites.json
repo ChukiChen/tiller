@@ -36,6 +36,7 @@
     "merge.test.mjs",
     "init-baseline.test.mjs",
     "windows-fresh-hygiene.test.mjs",
-    "task-state-stats.test.mjs"
+    "task-state-stats.test.mjs",
+    "ai-efficiency-metrics.test.mjs"
   ]
 }

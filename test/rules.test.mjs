@@ -282,7 +282,7 @@ test('CASE-048 global cases use module kinds and scenarios with resolvable named
   const kinds = ['behavior', 'interface', 'performance', 'security'];
   const library = await readCaseLibrary(repository);
   assert.deepEqual(library.issues, []);
-  assert.equal(library.cases.length, 357);
+  assert.equal(library.cases.length, 364);
   const ids = library.cases.map(item => item.id);
   assert.equal(new Set(ids).size, ids.length);
   assert.ok(ids.every(id => /^CASE-\d{3}$/u.test(id)));
@@ -291,7 +291,7 @@ test('CASE-048 global cases use module kinds and scenarios with resolvable named
     { module: 'initialization', behavior: 40, interface: 10, performance: 7, security: 10 },
     { module: 'standards', behavior: 22, interface: 15, performance: 0, security: 0 },
     { module: 'verification', behavior: 19, interface: 15, performance: 22, security: 4 },
-    { module: 'workflow', behavior: 115, interface: 69, performance: 0, security: 7 },
+    { module: 'workflow', behavior: 120, interface: 71, performance: 0, security: 7 },
   ]);
   assert.equal(library.scenarios.length, 2);
   for (const item of library.scenarios) assert.ok(item.modules.length > 0 && item.modules.every(module => specs.includes(module)));

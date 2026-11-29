@@ -23,10 +23,10 @@ const HELP = `tiller ${CLI_VERSION} — 默认工作流
   tiller plan confirm <YYYYMMDD-plan-id> [--by <确认人>] [--quote "<可选原话>"] [--commit <oid>] [--path <root>]
   tiller plan status <YYYYMMDD-plan-id> [--path <root>]
   tiller plan attach <YYYYMMDD-task-id> --plan <YYYYMMDD-plan-id> --item <条目> [--path <root>]
-  tiller start <YYYYMMDD-task-id> --title <标题> (--requirement <需求正文> | --requirement-file <.tiller/specs/...>) [--criterion "AC-1=<验收条件>" ...] [--type feature] [--size small|standard] [--target <相对路径> ...] [--summary <中文摘要>] [--slug <英文描述>] [--plan <YYYYMMDD-plan-id> --item <条目>] [--skip-init-gate] [--path <root>]
+  tiller start <YYYYMMDD-task-id> --title <标题> (--requirement <需求正文> | --requirement-file <.tiller/specs/...>) [--criterion "AC-1=<验收条件>" ...] [--type feature] [--size small|standard] [--complexity low|medium|high|very-high] [--estimate <如 2h|0.5d>] [--target <相对路径> ...] [--summary <中文摘要>] [--slug <英文描述>] [--plan <YYYYMMDD-plan-id> --item <条目>] [--skip-init-gate] [--path <root>]
   tiller resume [YYYYMMDD-task-id] [--path <root>]
   tiller stats [path] [--type <类型>] [--size small|standard] [--stage <阶段或环节>] [--since YYYY-MM-DD] [--until YYYY-MM-DD] [--json] [--path <root>]
-  tiller confirm <YYYYMMDD-task-id> requirements|design|acceptance [--by <确认人>] [--quote "<可选原话>"] [--commit <oid>] [--path <root>]
+  tiller confirm <YYYYMMDD-task-id> requirements|design|acceptance [--by <确认人>] [--quote "<可选原话>"] [--commit <oid>] [--complexity low|medium|high|very-high] [--estimate <如 2h|0.5d>] [--path <root>]
   tiller case add <YYYYMMDD-task-id> --module <模块> --kind behavior|interface|performance|security --title <标题> --expected "<预期结果>" --criterion AC-n [--criterion ...] [--precondition <条件> ...] [--step <步骤> ...] [--input <输入> ...] [--input-file <文件> ...] [--priority high|medium|low] [--spec <specs 引用> ...] [--path <root>]
   tiller case add <YYYYMMDD-task-id> --scenario <场景名> --module <模块> [--module ...] --title <标题> --expected "<预期结果>" --criterion AC-n [--criterion ...] [--spec <specs 引用> ...] [--path <root>]
   tiller verify <YYYYMMDD-task-id> --criterion AC-1 [--criterion ...] --test "<文件::测试名>" [--expect-fail] [--verbose] [--path <root>]
@@ -38,7 +38,7 @@ const HELP = `tiller ${CLI_VERSION} — 默认工作流
   tiller release <YYYYMMDD-task-id> [--path <root>]
   tiller pr <YYYYMMDD-task-id> [--summary <中文摘要>] [--slug <英文描述>] [--module <模块>] [--draft-only] [--path <root>]
   tiller merge <YYYYMMDD-task-id> [--keep-branch] [--path <root>]
-  tiller accept <YYYYMMDD-task-id> [--by <确认人>] [--quote "<可选原话>"] [--commit <oid>] [--allow-reported] [--path <root>]
+  tiller accept <YYYYMMDD-task-id> [--by <确认人>] [--quote "<可选原话>"] [--commit <oid>] [--complexity low|medium|high|very-high] [--estimate <如 2h|0.5d>] [--allow-reported] [--path <root>]
   tiller close <YYYYMMDD-task-id> --reason "<原因>" [--abandon] [--keep-branch] [--path <root>]
   tiller reopen <YYYYMMDD-task-id> --reason "<原因>" [--path <root>]
   tiller recover [path]
@@ -115,6 +115,7 @@ export async function runCli(rawArgs = process.argv.slice(2)): Promise<void> {
         resolve: { type: 'string', multiple: true }, apply: { type: 'string' }, 'init-apply': { type: 'boolean' }, abandon: { type: 'boolean' },
         'skip-init-gate': { type: 'boolean' }, 'keep-branch': { type: 'boolean' }, 'draft-only': { type: 'boolean' },
         'clear-premature': { type: 'boolean' },
+        complexity: { type: 'string' }, estimate: { type: 'string' },
         stage: { type: 'string' }, since: { type: 'string' }, until: { type: 'string' },
       },
     });
@@ -137,11 +138,11 @@ export async function runCli(rawArgs = process.argv.slice(2)): Promise<void> {
       const doctorCommand = command === 'doctor';
       const statsCommand = command === 'stats';
       const allowed = flowCommand
-        ? command === 'start' ? ['path', 'title', 'requirement', 'requirement-file', 'type', 'size', 'target', 'criterion', 'plan', 'item', 'slug', 'summary', 'skip-init-gate']
+        ? command === 'start' ? ['path', 'title', 'requirement', 'requirement-file', 'type', 'size', 'complexity', 'estimate', 'target', 'criterion', 'plan', 'item', 'slug', 'summary', 'skip-init-gate']
           : command === 'resume' ? ['path']
-            : command === 'confirm' ? ['path', 'quote', 'by', 'commit', 'allow-reported']
+            : command === 'confirm' ? ['path', 'quote', 'by', 'commit', 'complexity', 'estimate', 'allow-reported']
               : command === 'verify' ? ['path', 'criterion', 'test', 'case', 'command', 'result', 'reported', 'reason', 'expect-fail', 'verbose', 'clear-premature']
-                : command === 'accept' ? ['path', 'quote', 'by', 'commit', 'allow-reported']
+                : command === 'accept' ? ['path', 'quote', 'by', 'commit', 'complexity', 'estimate', 'allow-reported']
                   : command === 'review' ? ['path', 'by', 'finding', 'blocking', 'resolve']
                     : command === 'release' ? ['path']
                       : command === 'merge' ? ['path', 'keep-branch']
@@ -180,6 +181,8 @@ export async function runCli(rawArgs = process.argv.slice(2)): Promise<void> {
             ...(values.requirement === undefined ? {} : { requirement: values.requirement }),
             ...(values['requirement-file'] === undefined ? {} : { requirementFile: values['requirement-file'] }),
             ...(values.type === undefined ? {} : { type: values.type }), ...(values.size === undefined ? {} : { size: values.size }),
+            ...(values.complexity === undefined ? {} : { complexity: values.complexity }),
+            ...(values.estimate === undefined ? {} : { estimate: values.estimate }),
             ...(values.target === undefined ? {} : { targets: values.target }), criteria: values.criterion ?? [],
             ...(values.slug === undefined ? {} : { slug: values.slug }),
             ...(values.summary === undefined ? {} : { summary: values.summary }),
@@ -197,6 +200,8 @@ export async function runCli(rawArgs = process.argv.slice(2)): Promise<void> {
             ...(values.quote === undefined ? {} : { quote: values.quote }),
             ...(values.by === undefined ? {} : { by: values.by }),
             ...(values.commit === undefined ? {} : { commit: values.commit }),
+            ...(values.complexity === undefined ? {} : { complexity: values.complexity }),
+            ...(values.estimate === undefined ? {} : { estimate: values.estimate }),
             ...(values['allow-reported'] === undefined ? {} : { allowReported: values['allow-reported'] }),
           });
         } else if (command === 'verify') {
@@ -240,6 +245,8 @@ export async function runCli(rawArgs = process.argv.slice(2)): Promise<void> {
             ...(values.quote === undefined ? {} : { quote: values.quote }),
             ...(values.by === undefined ? {} : { by: values.by }),
             ...(values.commit === undefined ? {} : { commit: values.commit }),
+            ...(values.complexity === undefined ? {} : { complexity: values.complexity }),
+            ...(values.estimate === undefined ? {} : { estimate: values.estimate }),
             ...(values['allow-reported'] === undefined ? {} : { allowReported: values['allow-reported'] }),
           });
         } else if (command === 'review') {

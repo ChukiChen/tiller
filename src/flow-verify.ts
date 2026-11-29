@@ -21,11 +21,17 @@ import {
 } from './flow-doc.js';
 import { evaluateTaskStages } from './flow-check.js';
 import { commitTaskRecords, createFlowGitSnapshot, readGitStatus, testExists, treeDigest } from './flow-git.js';
+import {
+  appendTaskActivity, buildTaskMetrics, snapshotDirtyFileMtimes, type ActivityEvent,
+} from './flow-metrics.js';
 import { bumpStageAttempt } from './flow-stages.js';
 import type { FlowResult, FlowTask, FlowVerification, FlowVerifyInput } from './flow-types.js';
 
 interface ProcessRun { exitCode: number | null; timedOut: boolean }
-interface TestObservation { command: string; result: FlowResult; exitCode: number | null; evidence: 'verified' | 'unverified'; log: string }
+interface TestObservation {
+  command: string; result: FlowResult; exitCode: number | null; evidence: 'verified' | 'unverified'; log: string;
+  startedAt: string; finishedAt: string; durationMs: number;
+}
 
 function displayCommand(executable: string, args: string[]): string {
   return [executable, ...args].join(' ');
@@ -101,6 +107,8 @@ async function runAdapterTest(
   const runner = runnerFor(target.runner);
   const cwd = path.resolve(workspace, target.cwd);
   const log: string[] = [];
+  const startedAtMs = Date.now();
+  const startedAt = new Date(startedAtMs).toISOString();
   await mkdir(path.join(workspace, '.tiller/local'), { recursive: true });
   const reportDirectory = await mkdtemp(path.join(workspace, '.tiller/local/verify-'));
   const reportAbsolute = path.join(reportDirectory, 'report.jsonl');
@@ -142,7 +150,13 @@ async function runAdapterTest(
       evidence = runner.parse(reportText, target.reference, path.resolve(workspace, reference.path));
       const result: FlowResult = evidence.outcome === 'failed' ? 'failed' : processRun.exitCode === 0 ? 'passed' : 'failed';
       if (processRun.timedOut) log.push('\n[tiller] 验证命令超时。\n');
-      return { command, result, exitCode: processRun.exitCode, evidence: evidence.verified ? 'verified' : 'unverified', log: logPath };
+      const finishedAtMs = Date.now();
+      const finishedAt = new Date(finishedAtMs).toISOString();
+      const durationMs = Math.max(0, finishedAtMs - startedAtMs);
+      return {
+        command, result, exitCode: processRun.exitCode, evidence: evidence.verified ? 'verified' : 'unverified',
+        log: logPath, startedAt, finishedAt, durationMs,
+      };
     };
     return await run(namePattern(target.reference));
   } finally {
@@ -185,7 +199,7 @@ async function executeBaseline(
 }
 
 export async function verifyFlow(rootInput: string, id: string, input: FlowVerifyInput) {
-  const root = (await resolveTaskCheckout(rootInput, id)).taskRoot;
+  const { primary, taskRoot: root } = await resolveTaskCheckout(rootInput, id);
   return withProjectLock(root, async () => {
     const task = await readTask(root, id);
     assertTaskOpen(task);
@@ -267,14 +281,14 @@ export async function verifyFlow(rootInput: string, id: string, input: FlowVerif
     if (expectFail && task.meta.type !== 'bugfix') fail('INVALID_EXPECT_FAIL', '--expect-fail 仅适用于 bugfix 任务。');
     if (expectFail && references.length !== 1) fail('INVALID_EXPECT_FAIL', '失败先行验证只能引用一个具名测试；请用 --test 指定。');
     if (expectFail && !references[0]!.name) fail('INVALID_EXPECT_FAIL', '失败先行验证必须引用具名测试（文件::测试名）。');
-    const metadata = input.reported ? null : await readProjectMetadata(root);
+    const metadata = await readProjectMetadata(root);
     const entries: FlowVerification[] = [];
+    const verifyActivityEvents: ActivityEvent[] = [];
     const status = await readGitStatus(root, { skipDotMVerify: true });
     const commit = status.ok && status.head ? status.head : 'no-git';
     const snapshot = createFlowGitSnapshot(root, task.meta.base, undefined, id);
     snapshot.status = status;
     const tree = await treeDigest(root, task.meta.scope, id, snapshot);
-    const at = new Date().toISOString();
     const firstRunNumber = nextRunNumber(task);
     for (const [index, reference] of references.entries()) {
       const test = testLabel(reference);
@@ -285,16 +299,27 @@ export async function verifyFlow(rootInput: string, id: string, input: FlowVerif
       let evidence: FlowVerification['evidence'];
       let reason: string | undefined;
       let logPath: string | undefined;
+      let durationMs: number | undefined;
+      let runAt = new Date().toISOString();
       if (!input.reported) {
         logPath = await nextLogPath(root, id, firstRunNumber - 1 + index);
         const observation = expectFail
-          ? await executeBaseline(root, task.meta.base, metadata!, reference, logPath, input.verbose === true)
-          : await runAdapterTest(root, root, metadata!, reference, logPath, input.verbose === true);
+          ? await executeBaseline(root, task.meta.base, metadata, reference, logPath, input.verbose === true)
+          : await runAdapterTest(root, root, metadata, reference, logPath, input.verbose === true);
         command = observation.command;
         result = observation.result;
         exitCode = observation.exitCode;
         evidence = observation.evidence;
+        durationMs = observation.durationMs;
+        runAt = observation.finishedAt;
         source = 'executed';
+        verifyActivityEvents.push({
+          at: observation.finishedAt,
+          kind: 'verify',
+          stage: expectFail ? 'baseline-fail' : 'verify',
+          startedAt: observation.startedAt,
+          durationMs: observation.durationMs,
+        });
         if (expectFail && evidence === 'verified' && result !== 'failed') {
           fail('EXPECTED_FAILURE_NOT_OBSERVED', `基线运行未出现具名测试失败：${reference.name}。`);
         }
@@ -306,15 +331,22 @@ export async function verifyFlow(rootInput: string, id: string, input: FlowVerif
         result = flowResult(input.result);
         source = 'reported';
         evidence = 'not-run';
+        verifyActivityEvents.push({
+          at: runAt,
+          kind: 'verify',
+          stage: 'verify',
+        });
       }
       const caseIds = input.case ? [selectedCase!.id] : casesForTest(library, test).map(item => item.id);
       entries.push({
         id: `run-${firstRunNumber + index}`,
-        criterion: criteria[0]!, test, cases: caseIds, command, result, exitCode, commit, at, tree, source, evidence,
+        criterion: criteria[0]!, test, cases: caseIds, command, result, exitCode, commit, at: runAt, tree, source, evidence,
         ...(reason ? { reason } : {}), ...(expectFail ? { expectFail: true, baseline: task.meta.base } : {}),
         ...(logPath ? { log: logPath } : {}),
+        ...(durationMs !== undefined ? { durationMs } : {}),
       });
     }
+    const at = new Date().toISOString();
     const nextEntries: FlowVerification[] = [];
     for (const [criterionIndex, criterion] of criteria.entries()) {
       for (const [entryIndex, entry] of entries.entries()) {
@@ -324,13 +356,24 @@ export async function verifyFlow(rootInput: string, id: string, input: FlowVerif
         });
       }
     }
+    const dirtyMtimes = await snapshotDirtyFileMtimes(root, Date.parse(task.meta.created), Date.parse(at), status);
+    await appendTaskActivity(primary, id, [...dirtyMtimes, ...verifyActivityEvents]);
     const bumpedStages = bumpStageAttempt(task.stages, expectFail ? 'baseline-fail' : 'verify', at);
     const draft: FlowTask = {
       ...task, stages: bumpedStages, verifications: [...task.verifications, ...nextEntries], updatedAt: at,
     };
     const live = await evaluateTaskStages(root, id, draft, { allowReported: input.reported === true }, { tree, snapshot });
+    const metrics = await buildTaskMetrics({
+      primaryRoot: primary,
+      taskRoot: root,
+      metadata,
+      task: { ...draft, stages: live.stages },
+      now: at,
+      status,
+    });
     const next: FlowTask = {
-      ...draft, stages: live.stages, snapshotStage: live.stage.stage, snapshotStageReason: live.stage.reason,
+      ...draft, stages: live.stages, timing: metrics.timing, effort: metrics.effort,
+      snapshotStage: live.stage.stage, snapshotStageReason: live.stage.reason,
     };
     await writeTaskState(root, id, task.stateContent, renderTaskState(next), next.meta.preExisting);
     const ready = expectFail

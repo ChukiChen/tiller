@@ -17,9 +17,10 @@
 | `src/flow-doc.ts` | 纯人读 `task.md` 与 `state.json` 解析、渲染、规格挂载、确认摘要与任务发现 |
 | `src/flow-git.ts` | 代码树摘要、基线差异、测试弱化检测与任务记录提交 |
 | `src/flow-check.ts` | 环节级门禁评估、实时防伪核验与只读自检（`inspectFlow`/`checkFlow`） |
-| `src/flow-verify.ts` | 测试适配器执行、私有报告核实、日志与基线验证（`verifyFlow`） |
+| `src/flow-verify.ts` | 测试适配器执行、私有报告核实、验证精确耗时、日志与基线验证（`verifyFlow`） |
+| `src/flow-metrics.ts` | 本机活动流水、闭环耗时切段（`computeTaskTiming`）与多维度人工基线模型（`computeTaskEffort`） |
 | `src/flow.ts` | task 的 start/resume/confirm/review/accept/release/close/reopen 编排并重导出全部公开 API |
-| `src/stats.ts` | 只读跨任务统计（`statsFlow`）：扫描 `state.json` 输出分布与环节健康度 |
+| `src/stats.ts` | 只读跨任务统计（`statsFlow`）：扫描 `state.json` 输出分布、环节健康度与耗时/基线/加速比效能汇总 |
 | `src/release.ts` | 只读发布门禁：验收提交、元数据、受管资源、README/版本和范围清洁度 |
 | `src/test-output.ts` | 测试运行适配器注册、node:test 命令构造与私有报告核实 |
 | `src/test-reporter.ts` | 只输出测试事件与总结的私有 JSONL 报告器 |

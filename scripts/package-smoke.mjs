@@ -63,7 +63,7 @@ for (const path of ['dist/cli.js', 'dist/flow.js', 'resources/entry.md', 'resour
 }
 assert.ok(!paths.has('resources/run.cjs'), 'resources/run.cjs must not be packaged');
 for (const path of [...paths]) assert.ok(!/^resources\/(?:workflows|templates)\//u.test(path), path);
-const expectedModules = ['branch-cleanup', 'branch-conventions', 'cases', 'cli', 'commit-conventions', 'confirmer', 'core', 'doctor', 'errors', 'files', 'flow', 'flow-check', 'flow-doc', 'flow-git', 'flow-stages', 'flow-types', 'flow-verify', 'git', 'init-apply', 'init-baseline', 'plans', 'platform-api', 'pr', 'project-metadata', 'project-root', 'release', 'repository-paths', 'shared-paths', 'stats', 'task-id', 'task-worktrees', 'test-output', 'test-reporter', 'types', 'upgrade'];
+const expectedModules = ['branch-cleanup', 'branch-conventions', 'cases', 'cli', 'commit-conventions', 'confirmer', 'core', 'doctor', 'errors', 'files', 'flow', 'flow-check', 'flow-doc', 'flow-git', 'flow-metrics', 'flow-stages', 'flow-types', 'flow-verify', 'git', 'init-apply', 'init-baseline', 'plans', 'platform-api', 'pr', 'project-metadata', 'project-root', 'release', 'repository-paths', 'shared-paths', 'stats', 'task-id', 'task-worktrees', 'test-output', 'test-reporter', 'types', 'upgrade'];
 const packagedModules = [...paths].filter(path => /^dist\/[^/]+\.js$/u.test(path)).map(path => path.slice(5, -3)).sort();
 assert.deepEqual(packagedModules, expectedModules);
 assert.ok(![...paths].some(path => /^(src|test|\.tiller|node_modules)\//u.test(path)));

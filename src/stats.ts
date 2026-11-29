@@ -4,7 +4,7 @@ import { discoverLegacyTaskIds, discoverTaskIds, readTaskStateIfPresent } from '
 import { STAGE_NAMES } from './flow-stages.js';
 import {
   FLOW_STAGES, STAGE_IDS, TYPES,
-  type FlowSize, type FlowStage, type FlowType, type StageId, type TaskState,
+  type EffortSource, type FlowSize, type FlowStage, type FlowType, type StageId, type TaskComplexity, type TaskState,
 } from './flow-types.js';
 import { resolveProjectRoot, resolveTaskCheckout } from './project-root.js';
 
@@ -42,6 +42,48 @@ export interface StatsTaskSummary {
   createdAt: string;
   updatedAt: string;
   stages: { id: StageId; required: boolean; status: string; attempts: number }[];
+  timing?: {
+    wallClockMs: number;
+    activeMs: number;
+    verifyMs: number;
+    humanWaitMs: number;
+    idleMs: number;
+  };
+  effort?: {
+    humanEstimateMs: number;
+    formulaMs: number;
+    source: EffortSource;
+    complexity: TaskComplexity;
+  };
+}
+
+export interface TimingStatsSummary {
+  measuredTasks: number;
+  totalWallClockMs: number;
+  totalActiveMs: number;
+  totalVerifyMs: number;
+  totalHumanWaitMs: number;
+  totalIdleMs: number;
+  avgWallClockMs: number | null;
+  avgActiveMs: number | null;
+  avgVerifyMs: number | null;
+  avgHumanWaitMs: number | null;
+}
+
+export interface EffortStatsSummary {
+  estimatedTasks: number;
+  manualCount: number;
+  formulaCount: number;
+  totalHumanEstimateMs: number;
+  avgHumanEstimateMs: number | null;
+}
+
+export interface EfficiencyStatsSummary {
+  pairedTasks: number;
+  totalSavedMs: number;
+  avgSavedMs: number | null;
+  speedup: number | null;
+  cycleRatio: number | null;
 }
 
 export interface TaskStatsReport {
@@ -59,6 +101,9 @@ export interface TaskStatsReport {
   bySize: { small: number; standard: number };
   byStage: Record<string, number>;
   stageHealth: StageHealthEntry[];
+  timing: TimingStatsSummary;
+  effort: EffortStatsSummary;
+  efficiency: EfficiencyStatsSummary;
   tasks: StatsTaskSummary[];
 }
 
@@ -172,10 +217,46 @@ export async function statsFlow(rootInput: string, options: StatsOptions = {}): 
     attemptedCount: number;
   }>();
 
+  let measuredTasks = 0;
+  let totalWallClockMs = 0;
+  let totalActiveMs = 0;
+  let totalVerifyMs = 0;
+  let totalHumanWaitMs = 0;
+  let totalIdleMs = 0;
+  let estimatedTasks = 0;
+  let manualCount = 0;
+  let formulaCount = 0;
+  let totalHumanEstimateMs = 0;
+  let pairedTasks = 0;
+  let pairedEstimateMs = 0;
+  let pairedActiveMs = 0;
+  let pairedWallClockMs = 0;
+
   for (const state of matched) {
     byType[state.type] = (byType[state.type] ?? 0) + 1;
     bySize[state.size] += 1;
     byStage[state.stage] = (byStage[state.stage] ?? 0) + 1;
+
+    if (state.timing) {
+      measuredTasks += 1;
+      totalWallClockMs += state.timing.wallClockMs;
+      totalActiveMs += state.timing.activeMs;
+      totalVerifyMs += state.timing.verifyMs;
+      totalHumanWaitMs += state.timing.humanWaitMs;
+      totalIdleMs += state.timing.idleMs;
+    }
+    if (state.effort) {
+      estimatedTasks += 1;
+      if (state.effort.source === 'manual') manualCount += 1;
+      else formulaCount += 1;
+      totalHumanEstimateMs += state.effort.humanEstimateMs;
+    }
+    if (state.timing && state.effort) {
+      pairedTasks += 1;
+      pairedEstimateMs += state.effort.humanEstimateMs;
+      pairedActiveMs += state.timing.activeMs;
+      pairedWallClockMs += state.timing.wallClockMs;
+    }
 
     for (const stage of state.stages) {
       const bucket = healthMap.get(stage.id) ?? {
@@ -219,6 +300,36 @@ export async function statsFlow(rootInput: string, options: StatsOptions = {}): 
     });
   }
 
+  const timing: TimingStatsSummary = {
+    measuredTasks,
+    totalWallClockMs,
+    totalActiveMs,
+    totalVerifyMs,
+    totalHumanWaitMs,
+    totalIdleMs,
+    avgWallClockMs: measuredTasks > 0 ? Math.round(totalWallClockMs / measuredTasks) : null,
+    avgActiveMs: measuredTasks > 0 ? Math.round(totalActiveMs / measuredTasks) : null,
+    avgVerifyMs: measuredTasks > 0 ? Math.round(totalVerifyMs / measuredTasks) : null,
+    avgHumanWaitMs: measuredTasks > 0 ? Math.round(totalHumanWaitMs / measuredTasks) : null,
+  };
+
+  const effort: EffortStatsSummary = {
+    estimatedTasks,
+    manualCount,
+    formulaCount,
+    totalHumanEstimateMs,
+    avgHumanEstimateMs: estimatedTasks > 0 ? Math.round(totalHumanEstimateMs / estimatedTasks) : null,
+  };
+
+  const totalSavedMs = pairedTasks > 0 ? pairedEstimateMs - pairedActiveMs : 0;
+  const efficiency: EfficiencyStatsSummary = {
+    pairedTasks,
+    totalSavedMs,
+    avgSavedMs: pairedTasks > 0 ? Math.round(totalSavedMs / pairedTasks) : null,
+    speedup: pairedTasks > 0 && pairedActiveMs > 0 ? roundTwo(pairedEstimateMs / pairedActiveMs) : null,
+    cycleRatio: pairedTasks > 0 && pairedWallClockMs > 0 ? roundTwo(pairedEstimateMs / pairedWallClockMs) : null,
+  };
+
   const tasks: StatsTaskSummary[] = matched.map(state => ({
     id: state.id,
     title: state.title,
@@ -231,6 +342,23 @@ export async function statsFlow(rootInput: string, options: StatsOptions = {}): 
     stages: state.stages.map(entry => ({
       id: entry.id, required: entry.required, status: entry.status, attempts: entry.attempts,
     })),
+    ...(state.timing ? {
+      timing: {
+        wallClockMs: state.timing.wallClockMs,
+        activeMs: state.timing.activeMs,
+        verifyMs: state.timing.verifyMs,
+        humanWaitMs: state.timing.humanWaitMs,
+        idleMs: state.timing.idleMs,
+      },
+    } : {}),
+    ...(state.effort ? {
+      effort: {
+        humanEstimateMs: state.effort.humanEstimateMs,
+        formulaMs: state.effort.formulaMs,
+        source: state.effort.source,
+        complexity: state.effort.complexity,
+      },
+    } : {}),
   }));
 
   return {
@@ -242,6 +370,9 @@ export async function statsFlow(rootInput: string, options: StatsOptions = {}): 
     bySize,
     byStage,
     stageHealth,
+    timing,
+    effort,
+    efficiency,
     tasks,
   };
 }

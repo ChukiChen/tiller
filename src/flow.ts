@@ -30,25 +30,34 @@ import {
 import {
   commitTaskRecords, currentCommit, fileDigestsBatch, mirrorPrimaryDirtyIntoWorktree, proveTaskMerged, readGitStatus,
 } from './flow-git.js';
+import {
+  appendTaskActivity, buildTaskMetrics, createInitialTaskMetrics, parseComplexityInput, parseEstimateInput,
+  recordAndBuildTaskMetrics, snapshotDirtyFileMtimes,
+} from './flow-metrics.js';
 import { bumpStageAttempt, createInitialStages, stageRequired } from './flow-stages.js';
 import {
   CONFIRMATION_GATES, CONFIRMATION_OBJECTS, HISTORICAL_TASK_DIRECTORY, STABLE_REQUIREMENT_PREFIX, STATE_VERSION,
   TASK_DIRECTORY,
   type FlowCheckOptions, type FlowClosure, type FlowConfirmInput, type FlowConfirmation, type FlowGate,
   type FlowReview, type FlowReviewFinding, type FlowReviewInput, type FlowStartInput, type FlowTask,
+  type TaskComplexity,
 } from './flow-types.js';
 
 export type {
-  FlowCheck, FlowCheckOptions, FlowCloseStatus, FlowClosure, FlowConfirmInput, FlowConfirmation, FlowCriterion,
-  FlowGate, FlowMeta, FlowResult, FlowReview, FlowReviewFinding, FlowReviewInput, FlowSize, FlowStage, FlowStartInput,
-  FlowTask, FlowType, FlowVerification, FlowVerifyInput, StageEvidence, StageId, StageStatus, TaskStage,
-  TaskStageRecord, TaskState,
+  EffortSource, FlowCheck, FlowCheckOptions, FlowCloseStatus, FlowClosure, FlowConfirmInput, FlowConfirmation,
+  FlowCriterion, FlowGate, FlowMeta, FlowResult, FlowReview, FlowReviewFinding, FlowReviewInput, FlowSize, FlowStage,
+  FlowStartInput, FlowTask, FlowType, FlowVerification, FlowVerifyInput, StageEvidence, StageId, StageStatus,
+  TaskComplexity, TaskEffort, TaskStage, TaskStageRecord, TaskState, TaskTiming,
 } from './flow-types.js';
 export {
   discoverLegacyTaskIds, discoverTaskIds, readTask, readTaskStateIfPresent, renderTaskDocument, renderTaskState,
   taskPath, taskStatePath,
 } from './flow-doc.js';
 export { STAGE_BLUEPRINTS, STAGE_NAMES, createInitialStages, hasStage, stageBlueprint, stageRequired } from './flow-stages.js';
+export {
+  DEFAULT_DAY_HOURS, DEFAULT_IDLE_GAP_MS, computeTaskEffort, computeTaskTiming, inferTaskComplexity,
+  parseComplexityInput, parseEstimateInput,
+} from './flow-metrics.js';
 export { treeDigest } from './flow-git.js';
 export { checkFlow, evaluateTaskStages, inspectFlow, taskStage } from './flow-check.js';
 export { verifyFlow } from './flow-verify.js';
@@ -64,14 +73,22 @@ async function persistTaskState(
   id: string,
   previousStateContent: string,
   draft: FlowTask,
-  options: FlowCheckOptions = {},
+  options: FlowCheckOptions & { explicitComplexity?: TaskComplexity; explicitEstimateMs?: number; explicitBy?: string } = {},
 ): Promise<FlowTask> {
-  const live = await evaluateTaskStages(root, id, draft, options);
+  const [live, primary, metadata] = await Promise.all([
+    evaluateTaskStages(root, id, draft, options),
+    resolveProjectRoot(root),
+    readProjectMetadata(root),
+  ]);
+  const metrics = await buildTaskMetrics({
+    primaryRoot: primary, taskRoot: root, metadata, task: { ...draft, stages: live.stages }, now: draft.updatedAt,
+    ...(options.explicitComplexity ? { explicitComplexity: options.explicitComplexity } : {}),
+    ...(options.explicitEstimateMs !== undefined ? { explicitEstimateMs: options.explicitEstimateMs } : {}),
+    ...(options.explicitBy ? { explicitBy: options.explicitBy } : {}),
+  });
   const next: FlowTask = {
-    ...draft,
-    stages: live.stages,
-    snapshotStage: live.stage.stage,
-    snapshotStageReason: live.stage.reason,
+    ...draft, stages: live.stages, timing: metrics.timing, effort: metrics.effort,
+    snapshotStage: live.stage.stage, snapshotStageReason: live.stage.reason,
   };
   const afterState = renderTaskState(next);
   await writeTaskState(root, id, previousStateContent, afterState, next.meta.preExisting);
@@ -100,6 +117,13 @@ export async function startFlow(rootInput: string, idInput: string, input: FlowS
   await assertGitIdentity(root);
   return withProjectLock(root, async () => {
     const metadata = await readProjectMetadata(root);
+    const explicitComplexity = input.complexity !== undefined ? parseComplexityInput(input.complexity) : undefined;
+    const explicitEstimateMs = input.estimate !== undefined
+      ? parseEstimateInput(input.estimate, metadata.effort?.dayHours)
+      : undefined;
+    const explicitBy = explicitEstimateMs !== undefined
+      ? safeInput(await resolveConfirmer(root), '工时评估人')
+      : undefined;
     if (input.skipInitGate) warnings.push('已通过 --skip-init-gate 跳过初始化基线门禁。');
     else await assertInitBaselineReady(root, metadata);
     if (await readTextIfExists(root, relative) !== null || await readTextIfExists(root, stateRelative) !== null) {
@@ -169,6 +193,12 @@ export async function startFlow(rootInput: string, idInput: string, input: FlowS
     const stages = createInitialStages(type, size, created);
     const needsDesignTemplate = stageRequired({ stages }, 'design');
     const structuredRequirement = renderStructuredRequirement(requirement, criteria, requirementFile, requirementContent);
+    const { timing: initialTiming, effort: initialEffort } = createInitialTaskMetrics({
+      type, size, base, created, criteriaCount: criteria.length, stages, metadata,
+      ...(explicitComplexity ? { explicitComplexity } : {}),
+      ...(explicitEstimateMs !== undefined ? { explicitEstimateMs } : {}),
+      ...(explicitBy ? { explicitBy } : {}),
+    });
     const task: Omit<FlowTask, 'content' | 'path' | 'stateContent' | 'statePath'> = {
       meta: {
         version: STATE_VERSION, id: idInput, type, size, created, base, scope, preExisting,
@@ -181,6 +211,8 @@ export async function startFlow(rootInput: string, idInput: string, input: FlowS
       design: needsDesignTemplate ? emptyDesignTemplate() : '',
       criteria,
       stages,
+      timing: initialTiming,
+      effort: initialEffort,
       confirmations: [],
       verifications: [],
       closures: [],
@@ -211,8 +243,11 @@ export async function startFlow(rootInput: string, idInput: string, input: FlowS
     }
     try { await writeTaskWorktreeState(root, worktrees); }
     catch (error) { warnings.push(`任务 worktree 已创建，但本机清单写入失败；close 将按约定布局清理：${(error as Error).message}`); }
+    try { await appendTaskActivity(root, idInput, [{ at: created, kind: 'start', stage: 'requirements' }]); }
+    catch { /* Best-effort local activity tracking; never fail start. */ }
     return {
       id: idInput, path: relative, statePath: stateRelative, type, size, base, scope, criteria, stages,
+      timing: initialTiming, effort: initialEffort,
       worktreeRoot: worktrees.root,
       worktrees: worktrees.worktrees.map(item => ({ repository: item.repository, path: item.path, branch: item.branch })),
       warnings, ...(plan && item ? { plan, item } : {}),
@@ -265,6 +300,8 @@ export async function resumeFlow(rootInput: string, id?: string) {
       ...(task.meta.slug ? { slug: task.meta.slug } : {}), ...(task.meta.summary ? { summary: task.meta.summary } : {}),
       ...(task.meta.requirementFile ? { requirementFile: task.meta.requirementFile } : {}),
       stage: stage.stage, stageReason: stage.reason, stages,
+      ...(task.timing ? { timing: task.timing } : {}),
+      ...(task.effort ? { effort: task.effort } : {}),
       requirement: task.requirement, criteria: task.criteria, confirmations: task.confirmations, verifications: task.verifications,
       closures: task.closures, review: task.review,
     };
@@ -292,10 +329,18 @@ export async function resumeFlow(rootInput: string, id?: string) {
 
 async function confirmFlowWithRoot(root: string, id: string, gateInput: string, input: FlowConfirmInput = {}) {
   return withProjectLock(root, async () => {
-    const task = await readTask(root, id);
+    const [task, primary, metadata] = await Promise.all([
+      readTask(root, id),
+      resolveProjectRoot(root),
+      readProjectMetadata(root),
+    ]);
     assertTaskOpen(task);
     if (!CONFIRMATION_GATES.includes(gateInput as FlowGate)) fail('INVALID_CONFIRMATION_GATE', `确认节点必须是：${CONFIRMATION_GATES.join(', ')}。`);
     const gate = gateInput as FlowGate;
+    const explicitComplexity = input.complexity !== undefined ? parseComplexityInput(input.complexity) : undefined;
+    const explicitEstimateMs = input.estimate !== undefined
+      ? parseEstimateInput(input.estimate, metadata.effort?.dayHours)
+      : undefined;
     const quote = input.quote === undefined ? '' : safeInput(text(input.quote, '用户原话', 4000), '用户原话');
     const by = safeInput(await resolveConfirmer(root, input.by), '确认人');
     const warnings: string[] = [];
@@ -331,37 +376,29 @@ async function confirmFlowWithRoot(root: string, id: string, gateInput: string, 
     const at = new Date().toISOString();
     const confirmation: FlowConfirmation = { gate, object, quote: normalizeLine(quote), by, commit, subject, at };
     const nextConfirmations = [...task.confirmations.filter(item => item.gate !== gate), confirmation];
+    const gateEvent = { at, kind: gate === 'acceptance' ? 'accept' as const : 'confirm' as const, stage: gate };
+    const effortOverrides = {
+      ...(explicitComplexity ? { explicitComplexity } : {}),
+      ...(explicitEstimateMs !== undefined ? { explicitEstimateMs, explicitBy: by } : {}),
+    };
+    let computedMetrics: Awaited<ReturnType<typeof buildTaskMetrics>> | undefined;
     if (gate === 'acceptance' && checkedForAcceptance) {
       const stages = bumpStageAttempt(checkedForAcceptance.stages, 'acceptance', at).map(entry => entry.id === 'acceptance'
-        ? {
-            ...entry,
-            status: 'passed' as const,
-            updatedAt: at,
-            completedAt: at,
-            summary: `${by} 已验收（${commit.slice(0, 12)}）`,
-            evidence: { by, commit, subject },
-          }
+        ? { ...entry, status: 'passed' as const, updatedAt: at, completedAt: at, summary: `${by} 已验收（${commit.slice(0, 12)}）`, evidence: { by, commit, subject } }
         : entry);
-      const next: FlowTask = {
-        ...task,
-        stages,
-        confirmations: nextConfirmations,
-        updatedAt: at,
-        snapshotStage: '已验收',
-        snapshotStageReason: '交付验收有效。',
+      const draftNext: FlowTask = {
+        ...task, stages, confirmations: nextConfirmations, updatedAt: at,
+        snapshotStage: '已验收', snapshotStageReason: '交付验收有效。',
       };
-      await writeTaskState(root, id, task.stateContent, renderTaskState(next), next.meta.preExisting);
+      computedMetrics = await recordAndBuildTaskMetrics({
+        primaryRoot: primary, taskRoot: root, metadata, task: draftNext, now: at, event: gateEvent,
+        ...effortOverrides, ...(commit !== 'no-git' ? { refCommit: commit } : {}),
+      });
+      await writeTaskState(root, id, task.stateContent, renderTaskState({ ...draftNext, ...computedMetrics }), draftNext.meta.preExisting);
     } else if (task.verifications.length === 0) {
       const summary = `${by} 已确认（${commit.slice(0, 12)}）`;
       const stages = bumpStageAttempt(task.stages, gate, at).map(entry => entry.id === gate
-        ? {
-            ...entry,
-            status: 'passed' as const,
-            updatedAt: at,
-            completedAt: at,
-            summary,
-            evidence: { by, commit, subject },
-          }
+        ? { ...entry, status: 'passed' as const, updatedAt: at, completedAt: at, summary, evidence: { by, commit, subject } }
         : entry);
       const snapshotStage = gate === 'design' ? '设计已确认' as const : '需求已确认' as const;
       const snapshotStageReason = gate === 'requirements'
@@ -370,30 +407,30 @@ async function confirmFlowWithRoot(root: string, id: string, gateInput: string, 
           : stageRequired({ stages }, 'verify') ? '需求确认有效，等待验证。'
             : stageRequired({ stages }, 'review') ? '需求确认有效，等待完成独立评审。' : '需求确认有效，等待交付验收。')
         : (stageRequired({ stages }, 'verify') ? '设计确认有效，等待验证。' : '设计确认有效，等待交付验收。');
-      const next: FlowTask = {
-        ...task,
-        stages,
-        confirmations: nextConfirmations,
-        updatedAt: at,
-        snapshotStage,
-        snapshotStageReason,
+      const draftNext: FlowTask = {
+        ...task, stages, confirmations: nextConfirmations, updatedAt: at, snapshotStage, snapshotStageReason,
       };
-      await writeTaskState(root, id, task.stateContent, renderTaskState(next), next.meta.preExisting);
+      computedMetrics = await recordAndBuildTaskMetrics({
+        primaryRoot: primary, taskRoot: root, metadata, task: draftNext, now: at, event: gateEvent, ...effortOverrides,
+      });
+      await writeTaskState(root, id, task.stateContent, renderTaskState({ ...draftNext, ...computedMetrics }), draftNext.meta.preExisting);
     } else {
-      const bumpedStages = bumpStageAttempt(task.stages, gate, at);
+      const dirtyMtimes = await snapshotDirtyFileMtimes(root, Date.parse(task.meta.created), Date.parse(at));
+      await appendTaskActivity(primary, id, [...dirtyMtimes, gateEvent]);
       const draft: FlowTask = {
-        ...task,
-        stages: bumpedStages,
-        confirmations: nextConfirmations,
-        updatedAt: at,
+        ...task, stages: bumpStageAttempt(task.stages, gate, at), confirmations: nextConfirmations, updatedAt: at,
       };
-      await persistTaskState(root, id, task.stateContent, draft, { allowReported: input.allowReported === true });
+      const persisted = await persistTaskState(root, id, task.stateContent, draft, {
+        allowReported: input.allowReported === true, ...effortOverrides,
+      });
+      if (persisted.timing && persisted.effort) computedMetrics = { timing: persisted.timing, effort: persisted.effort };
     }
     const committed = await commitTaskRecords(root, id, CONFIRM_COMMIT_MESSAGES[gate]);
     if (committed.warning) warnings.push(committed.warning);
     return {
       id, gate, confirmed: true, object, by, ...(confirmation.quote ? { quote: confirmation.quote } : {}),
       commit, subject, path: task.path, statePath: task.statePath,
+      ...(computedMetrics ? { timing: computedMetrics.timing, effort: computedMetrics.effort } : {}),
       ...(committed.commit ? { recordsCommit: committed.commit } : {}),
       ...(warnings.length ? { warnings } : {}),
     };
@@ -442,6 +479,9 @@ export async function reviewFlow(rootInput: string, id: string, input: FlowRevie
     append(input.findings, false);
     append(input.blocking, true);
     const review: FlowReview = { by, at, findings };
+    const primary = await resolveProjectRoot(root);
+    const dirtyMtimes = await snapshotDirtyFileMtimes(root, Date.parse(task.meta.created), Date.parse(at));
+    await appendTaskActivity(primary, id, [...dirtyMtimes, { at, kind: 'review', stage: 'review' }]);
     const bumpedStages = bumpStageAttempt(task.stages, 'review', at);
     const draft: FlowTask = { ...task, stages: bumpedStages, review, updatedAt: at };
     await persistTaskState(root, id, task.stateContent, draft);
@@ -475,30 +515,23 @@ export async function closeFlow(rootInput: string, id: string, reasonInput: stri
   const reason = safeInput(text(reasonInput, '关闭原因', 4000), '关闭原因');
   return withProjectLock(root, async () => {
     const metadata = await readProjectMetadata(taskRoot);
+    const runCleanup = async (branch: string, failLabel: string, opts: { abandon?: boolean } = {}) => {
+      const cleanup = await cleanupTaskWorktrees(root, id, metadata, { ...opts, taskRoot });
+      const branchCleanup = await cleanupTaskBranches(root, metadata, branch, options);
+      if (branchCleanup.failures.length) fail('TASK_CLEANUP_FAILED', `${failLabel}：${branchCleanup.failures.join('；')}。`);
+      await finalizeTaskCleanup(root, id);
+      return { cleanup, branchCleanup, warnings: [...cleanup.warnings, ...branchCleanup.warnings] };
+    };
     if (isInitBaselineId(id)) {
       if (abandon) fail('INIT_BASELINE_CLOSE', '初始化基线不是任务，不能使用 --abandon；直接 close 只清理本机目录。');
-      if (!metadata.initBaseline || metadata.initBaseline.id !== id) {
-        fail('INIT_BASELINE_NOT_FOUND', `工程元信息中没有初始化基线 ${id}。`);
-      }
+      if (!metadata.initBaseline || metadata.initBaseline.id !== id) fail('INIT_BASELINE_NOT_FOUND', `工程元信息中没有初始化基线 ${id}。`);
       const proof = await proveInitBaselineMerged(root, metadata);
-      if (!proof.merged) {
-        fail('INIT_BASELINE_PENDING', `初始化基线 ${id} 尚未确认合入：${proof.detail}。本机初始化事实未清理。`);
-      }
-      const cleanup = await cleanupTaskWorktrees(root, id, metadata, { taskRoot });
-      const branchCleanup = metadata.initBaseline
-        ? await cleanupTaskBranches(root, metadata, metadata.initBaseline.branch, options)
-        : null;
-      if (branchCleanup?.failures.length) {
-        fail('TASK_CLEANUP_FAILED', `初始化基线本机分支清理失败：${branchCleanup.failures.join('；')}。`);
-      }
-      await finalizeTaskCleanup(root, id);
-      const warnings = [...cleanup.warnings, ...(branchCleanup?.warnings ?? [])];
+      if (!proof.merged) fail('INIT_BASELINE_PENDING', `初始化基线 ${id} 尚未确认合入：${proof.detail}。本机初始化事实未清理。`);
+      const { cleanup, branchCleanup, warnings } = await runCleanup(metadata.initBaseline.branch, '初始化基线本机分支清理失败');
       return {
         id, stage: '已关闭', stageReason: '初始化基线本机清理完成；共享记录未改写。', reason,
         at: new Date().toISOString(), worktrees: cleanup.removedWorktrees, missingWorktrees: cleanup.missingWorktrees,
-        logsRemoved: cleanup.logsRemoved, ...(branchCleanup ? { branch: branchCleanup } : {}),
-        ...(warnings.length ? { warnings } : {}),
-        proof,
+        logsRemoved: cleanup.logsRemoved, branch: branchCleanup, ...(warnings.length ? { warnings } : {}), proof,
         next: '初始化基线已证明合入，本机目录已清理；共享 task 记录不受影响。',
       };
     }
@@ -506,50 +539,27 @@ export async function closeFlow(rootInput: string, id: string, reasonInput: stri
     const ended = terminalStage(task);
     if (ended) fail('TASK_ENDED', `任务当前阶段为${ended.stage}；如需继续，先执行 reopen。`);
     const current = await taskStageForTask(taskRoot, id, task);
-    if (current.stage !== '已验收' && !abandon) {
-      fail('NOT_ACCEPTED', `任务当前阶段为${current.stage}；只有已验收任务可以 close，未验收终止请使用 --abandon。`);
-    }
+    if (current.stage !== '已验收' && !abandon) fail('NOT_ACCEPTED', `任务当前阶段为${current.stage}；只有已验收任务可以 close，未验收终止请使用 --abandon。`);
     if (!abandon) {
-      const proof = options.merged === true
-        ? { merged: true, detail: '平台 API 已确认本次合入成功。' }
+      const proof = options.merged === true ? { merged: true, detail: '平台 API 已确认本次合入成功。' }
         : await proveTaskMerged(root, taskRoot, id, metadata, task);
-      if (!proof.merged) {
-        fail('CLOSE_MERGE_PROOF_MISSING', `任务 ${id} 尚无合入证明：${proof.detail}。先合入任务分支或更新默认分支后重试 close；本机任务事实未清理。`);
-      }
+      if (!proof.merged) fail('CLOSE_MERGE_PROOF_MISSING', `任务 ${id} 尚无合入证明：${proof.detail}。先合入任务分支或更新默认分支后重试 close；本机任务事实未清理。`);
       const at = new Date().toISOString();
       // Do not materialize `.tiller/task/<id>/` onto primary; merged history arrives via ff/pull.
-      const cleanup = await cleanupTaskWorktrees(root, id, metadata, { taskRoot });
-      const branchCleanup = await cleanupTaskBranches(root, metadata, taskBranchName(task.meta), options);
-      if (branchCleanup.failures.length) {
-        fail('TASK_CLEANUP_FAILED', `任务本机分支清理失败，未完成关闭：${branchCleanup.failures.join('；')}。`);
-      }
-      await finalizeTaskCleanup(root, id);
-      const warnings = [...cleanup.warnings, ...branchCleanup.warnings];
+      const { cleanup, branchCleanup, warnings } = await runCleanup(taskBranchName(task.meta), '任务本机分支清理失败，未完成关闭');
       const recordAvailable = await readTextIfExists(root, taskStatePath(id)) !== null;
       return {
-        id, stage: current.stage, stageReason: '交付验收有效；本机清理完成。', reason, at,
-        path: task.path, statePath: task.statePath,
+        id, stage: current.stage, stageReason: '交付验收有效；本机清理完成。', reason, at, path: task.path, statePath: task.statePath,
         worktrees: cleanup.removedWorktrees, missingWorktrees: cleanup.missingWorktrees, logsRemoved: cleanup.logsRemoved,
         branch: branchCleanup, ...(warnings.length ? { warnings } : {}),
-        next: recordAvailable
-          ? `任务已交付；如需继续修改，执行 tiller reopen ${id} --reason "<原因>".`
+        next: recordAvailable ? `任务已交付；如需继续修改，执行 tiller reopen ${id} --reason "<原因>".`
           : '任务已交付并清理；当前检出没有可读取任务记录，不能直接 reopen。',
       };
     }
-    const closure: FlowClosure = {
-      action: 'close', status: 'abandoned', reason,
-      at: new Date().toISOString(),
-    };
-    const cleanup = await cleanupTaskWorktrees(root, id, metadata, { abandon: true, taskRoot });
-    const branchCleanup = await cleanupTaskBranches(root, metadata, taskBranchName(task.meta), options);
-    if (branchCleanup.failures.length) {
-      fail('TASK_CLEANUP_FAILED', `任务本机分支清理失败，未完成放弃：${branchCleanup.failures.join('；')}。`);
-    }
-    await finalizeTaskCleanup(root, id);
-    const warnings = [...cleanup.warnings, ...branchCleanup.warnings];
+    const at = new Date().toISOString();
+    const { cleanup, branchCleanup, warnings } = await runCleanup(taskBranchName(task.meta), '任务本机分支清理失败，未完成放弃', { abandon: true });
     return {
-      id, stage: '已放弃', stageReason: '任务已放弃；本机任务事实已清理。', reason, at: closure.at,
-      path: task.path, statePath: task.statePath,
+      id, stage: '已放弃', stageReason: '任务已放弃；本机任务事实已清理。', reason, at, path: task.path, statePath: task.statePath,
       worktrees: cleanup.removedWorktrees, missingWorktrees: cleanup.missingWorktrees, logsRemoved: cleanup.logsRemoved,
       branch: branchCleanup, ...(warnings.length ? { warnings } : {}),
       next: '任务已放弃；本机 task/worktree/分支已清理，共享任务记录未改写。',
@@ -567,6 +577,8 @@ export async function reopenFlow(rootInput: string, id: string, reasonInput: str
     }
     const at = new Date().toISOString();
     const event: FlowClosure = { action: 'reopen', reason, at };
+    const primary = await resolveProjectRoot(root);
+    await appendTaskActivity(primary, id, [{ at, kind: 'reopen' }]);
     const draft: FlowTask = { ...task, closures: [...task.closures, event], updatedAt: at };
     const persisted = await persistTaskState(root, id, task.stateContent, draft);
     return {

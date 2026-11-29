@@ -23,6 +23,8 @@ export const RESULTS = ['passed', 'failed', 'skipped'] as const;
 export const FLOW_STAGES = ['已开始', '需求已确认', '设计已确认', '已验证', '已验收', '已关闭', '已放弃'] as const;
 export const STAGE_IDS = ['requirements', 'design', 'cases', 'baseline-fail', 'verify', 'review', 'acceptance'] as const;
 export const STAGE_STATUSES = ['pending', 'in_progress', 'passed', 'failed', 'invalidated', 'skipped'] as const;
+export const COMPLEXITIES = ['low', 'medium', 'high', 'very-high'] as const;
+export const EFFORT_SOURCES = ['formula', 'manual'] as const;
 export const TASK_DIRECTORY = '.tiller/task';
 export const TASK_FILE = 'task.md';
 export const TASK_STATE_FILE = 'state.json';
@@ -36,6 +38,8 @@ export type FlowResult = typeof RESULTS[number];
 export type FlowStage = typeof FLOW_STAGES[number];
 export type StageId = typeof STAGE_IDS[number];
 export type StageStatus = typeof STAGE_STATUSES[number];
+export type TaskComplexity = typeof COMPLEXITIES[number];
+export type EffortSource = typeof EFFORT_SOURCES[number];
 export type FlowCloseStatus = 'closed' | 'abandoned';
 
 export interface StageEvidence {
@@ -79,6 +83,29 @@ export interface FlowMeta {
   requirementFile?: string;
 }
 
+export interface TaskTiming {
+  mode: 'estimated';
+  idleGapMs: number;
+  wallClockMs: number;
+  activeMs: number;
+  verifyMs: number;
+  humanWaitMs: number;
+  idleMs: number;
+  byStage: Partial<Record<StageId, number>>;
+  samples: number;
+}
+
+export interface TaskEffort {
+  humanEstimateMs: number;
+  formulaMs: number;
+  source: EffortSource;
+  complexity: TaskComplexity;
+  complexitySource: 'auto' | 'manual';
+  by?: string;
+  basis: string;
+  updatedAt: string;
+}
+
 export interface TaskState {
   version: 2;
   id: string;
@@ -98,6 +125,8 @@ export interface TaskState {
   summary?: string;
   requirementFile?: string;
   stages: TaskStageRecord[];
+  timing?: TaskTiming;
+  effort?: TaskEffort;
   confirmations: FlowConfirmation[];
   verifications: FlowVerification[];
   review: FlowReview | null;
@@ -112,7 +141,7 @@ export interface FlowVerification {
   id: string; criterion: string; test: string; command: string; result: FlowResult;
   cases: string[]; exitCode: number | null; commit: string; at: string; tree: string; source: 'executed' | 'reported';
   evidence: 'verified' | 'unverified' | 'not-run'; reason?: string; expectFail?: boolean; baseline?: string;
-  log?: string;
+  log?: string; durationMs?: number;
 }
 export interface FlowClosure {
   action: 'close' | 'reopen'; status?: FlowCloseStatus; reason: string; at: string;
@@ -129,6 +158,8 @@ export interface FlowTask {
   design: string;
   criteria: FlowCriterion[];
   stages: TaskStageRecord[];
+  timing?: TaskTiming;
+  effort?: TaskEffort;
   confirmations: FlowConfirmation[];
   verifications: FlowVerification[];
   closures: FlowClosure[];
@@ -147,13 +178,17 @@ export interface TaskStage { stage: FlowStage; reason: string }
 export interface FlowStartInput {
   title: string; requirement?: string; requirementFile?: string; type?: string; size?: string; targets?: string[];
   criteria: string[]; plan?: string; item?: string; slug?: string; summary?: string; skipInitGate?: boolean;
+  complexity?: string; estimate?: string;
 }
 export interface FlowVerifyInput {
   criteria?: string[]; test?: string; case?: string; command?: string; result?: string;
   reported?: boolean; reason?: string; expectFail?: boolean; verbose?: boolean;
   clearPremature?: boolean;
 }
-export interface FlowConfirmInput { quote?: string; commit?: string; by?: string; allowReported?: boolean }
+export interface FlowConfirmInput {
+  quote?: string; commit?: string; by?: string; allowReported?: boolean;
+  complexity?: string; estimate?: string;
+}
 export interface FlowCheckOptions { allowReported?: boolean; ignoreAcceptance?: boolean }
 export interface FlowReviewInput { findings?: string[]; blocking?: string[]; resolve?: string[]; by?: string }
 

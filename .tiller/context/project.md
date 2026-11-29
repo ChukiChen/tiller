@@ -6,7 +6,7 @@ tiller 是一套开源的 AI 软件工程方法论与工具集，帮助开发者
 
 当前包与分发资源为 0.5.0，默认流程为 `start`、`resume`、`confirm`、`verify`、`check`、`accept`、`pr`、`merge`、`close` 和 `reopen`，评审、发布、过程卫生与统计分别使用 `review`、`release`、`doctor`、`stats`。小改动走“需求确认 → 实现 → 验证”，standard 代码任务增加设计确认；默认人工节点只有需求、设计和交付验收。
 
-- 单次任务记录纯分离为 `.tiller/task/<id>/task.md`（纯人读需求与设计，无 HTML 注释元数据）与 `.tiller/task/<id>/state.json`（`version: 2`，按 11 种任务类型与 `small`/`standard` 冻结 `stages` 环节状态、确认、验证与评审事实，不兼容旧注释格式）。确认记录对象、确认人、时间、基线和摘要，原话可选。6 类非代码任务按各自必需环节流转，不再硬绑定单元测试；`stats` 汇总 `state.json` 分布与环节健康度并跳过无 `state.json` 的历史目录。
+- 单次任务记录纯分离为 `.tiller/task/<id>/task.md`（纯人读需求与设计，无 HTML 注释元数据）与 `.tiller/task/<id>/state.json`（`version: 2`，按 11 种任务类型与 `small`/`standard` 冻结 `stages` 环节状态、确认、验证与评审事实，并可选记录全 Agent 兼容的闭环执行耗时 `timing`、多维度可覆盖人工基线 `effort` 及 `verifications[].durationMs`，不兼容旧注释格式）。确认记录对象、确认人、时间、基线和摘要，原话可选。6 类非代码任务按各自必需环节流转，不再硬绑定单元测试；`start`/`confirm`/`accept` 支持 `--complexity` 与 `--estimate` 显式指定复杂度或强制覆盖人工基线；`stats` 汇总 `state.json` 分布、环节健康度与耗时/基线/加速比效能指标，跳过无 `state.json` 的历史目录且缺失新字段的历史任务不污染均值。
 - 任务阶段由记录事实推导。已验收即交付完成；`accept` 在 `pr` 前并随任务记录提交。合入后的 `close` 先验证跟踪记录、默认历史或平台 API 的合入证明，再清理本机 worktree 与 `.tiller/local/<id>/`，不改共享 `task.md`。未验收或已验收未合入任务终止用 `close --abandon`，只清理本机、不写共享记录或提交；清理后无记录可读属预期，不提示 reopen。
 - merge/close 后 primary 不生成未跟踪 `.tiller/task/<id>/`，合入记录通过默认分支快进/pull 成为跟踪文件；`--requirement` 短目标会生成可确认的结构化需求骨架，`--requirement-file` 仍优先。
 - 安装后的主路径统一使用 PATH、`npx` 或打包入口中的同一个 `tiller`。提交 scope 的全局/工作流名称不再误报缺失模块。
