@@ -104,7 +104,65 @@
 
 ## 验证
 
-尚无验证。
+### run-1
+<!-- tiller-verify:v1 {"command":"node '\u002d\u002dtest-name-pattern=^CASE-376 start 生成纯人读 task\\.md 与按 11 类任务冻结 stages 的 state\\.json$' \u002d\u002dtest-reporter=./.tiller/local/verify-BGx5gI/reporter.mjs \u002d\u002dtest-reporter-destination=.tiller/local/verify-BGx5gI/report.jsonl test/task-state-stats.test.mjs","exitCode":0,"tree":"45cc0a9ed338ccb7be40d8c694462123ba73a50c010dd7203737a416bd7611ca","commit":"0b5634c350cd1c23c9e37479119809cc53b516ad"} -->
+- 条件：AC-1
+- 测试：test/task-state-stats.test.mjs::CASE-376 start 生成纯人读 task.md 与按 11 类任务冻结 stages 的 state.json
+- 用例：CASE-376
+- 结果：passed
+- 来源：executed
+- 核实：已核实
+- 日志：.tiller/local/20261129-task-state-stats/logs/run-16.log
+- 提交：0b5634c350cd
+- 时间：2026-11-29T07:38:59.988Z
+
+### run-2
+<!-- tiller-verify:v1 {"command":"node '\u002d\u002dtest-name-pattern=^CASE-377 状态写操作只更新 state\\.json 且 check/resume 实时校验正文与代码防伪$' \u002d\u002dtest-reporter=./.tiller/local/verify-xtppSV/reporter.mjs \u002d\u002dtest-reporter-destination=.tiller/local/verify-xtppSV/report.jsonl test/task-state-stats.test.mjs","exitCode":0,"tree":"45cc0a9ed338ccb7be40d8c694462123ba73a50c010dd7203737a416bd7611ca","commit":"0b5634c350cd1c23c9e37479119809cc53b516ad"} -->
+- 条件：AC-2
+- 测试：test/task-state-stats.test.mjs::CASE-377 状态写操作只更新 state.json 且 check/resume 实时校验正文与代码防伪
+- 用例：CASE-377
+- 结果：passed
+- 来源：executed
+- 核实：已核实
+- 日志：.tiller/local/20261129-task-state-stats/logs/run-17.log
+- 提交：0b5634c350cd
+- 时间：2026-11-29T07:39:23.473Z
+
+### run-3
+<!-- tiller-verify:v1 {"command":"node '\u002d\u002dtest-name-pattern=^CASE-378 11 种任务类型按各自必需环节执行门禁与验收$' \u002d\u002dtest-reporter=./.tiller/local/verify-MXbmnq/reporter.mjs \u002d\u002dtest-reporter-destination=.tiller/local/verify-MXbmnq/report.jsonl test/task-state-stats.test.mjs","exitCode":0,"tree":"45cc0a9ed338ccb7be40d8c694462123ba73a50c010dd7203737a416bd7611ca","commit":"0b5634c350cd1c23c9e37479119809cc53b516ad"} -->
+- 条件：AC-3
+- 测试：test/task-state-stats.test.mjs::CASE-378 11 种任务类型按各自必需环节执行门禁与验收
+- 用例：CASE-378
+- 结果：passed
+- 来源：executed
+- 核实：已核实
+- 日志：.tiller/local/20261129-task-state-stats/logs/run-18.log
+- 提交：0b5634c350cd
+- 时间：2026-11-29T07:39:36.826Z
+
+### run-4
+<!-- tiller-verify:v1 {"command":"node '\u002d\u002dtest-name-pattern=^CASE-380 resume 与 stats 消费 state\\.json、跳过旧目录并支持多维筛选与报错$' \u002d\u002dtest-reporter=./.tiller/local/verify-6TCzv4/reporter.mjs \u002d\u002dtest-reporter-destination=.tiller/local/verify-6TCzv4/report.jsonl test/task-state-stats.test.mjs","exitCode":0,"tree":"45cc0a9ed338ccb7be40d8c694462123ba73a50c010dd7203737a416bd7611ca","commit":"0b5634c350cd1c23c9e37479119809cc53b516ad"} -->
+- 条件：AC-4
+- 测试：test/task-state-stats.test.mjs::CASE-380 resume 与 stats 消费 state.json、跳过旧目录并支持多维筛选与报错
+- 用例：CASE-380
+- 结果：passed
+- 来源：executed
+- 核实：已核实
+- 日志：.tiller/local/20261129-task-state-stats/logs/run-19.log
+- 提交：0b5634c350cd
+- 时间：2026-11-29T07:40:14.096Z
+
+### run-5
+<!-- tiller-verify:v1 {"command":"node '\u002d\u002dtest-name-pattern=^CASE-379 文档、受管资源与全量测试契约保持一致且版本维持 0\\.5\\.0$' \u002d\u002dtest-reporter=./.tiller/local/verify-iyMLDQ/reporter.mjs \u002d\u002dtest-reporter-destination=.tiller/local/verify-iyMLDQ/report.jsonl test/task-state-stats.test.mjs","exitCode":0,"tree":"45cc0a9ed338ccb7be40d8c694462123ba73a50c010dd7203737a416bd7611ca","commit":"0b5634c350cd1c23c9e37479119809cc53b516ad"} -->
+- 条件：AC-5
+- 测试：test/task-state-stats.test.mjs::CASE-379 文档、受管资源与全量测试契约保持一致且版本维持 0.5.0
+- 用例：CASE-379
+- 结果：passed
+- 来源：executed
+- 核实：已核实
+- 日志：.tiller/local/20261129-task-state-stats/logs/run-20.log
+- 提交：0b5634c350cd
+- 时间：2026-11-29T07:40:26.245Z
 
 ## 自检
 
