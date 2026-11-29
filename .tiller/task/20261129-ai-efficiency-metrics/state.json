@@ -4,10 +4,10 @@
   "title": "状态文件新增执行耗时、人工基线与效能统计",
   "type": "feature",
   "size": "standard",
-  "stage": "需求已确认",
-  "stageReason": "需求确认有效，等待设计确认。",
+  "stage": "设计已确认",
+  "stageReason": "设计确认有效，等待验证。",
   "createdAt": "2026-11-29T12:00:17.685Z",
-  "updatedAt": "2026-11-29T12:03:22.096Z",
+  "updatedAt": "2026-11-29T12:03:23.433Z",
   "base": "670e7e4cc58ee8bb5498b9189855084b9d1ebfdf",
   "scope": [
     "src",
@@ -27,8 +27,8 @@
       "status": "passed",
       "attempts": 1,
       "updatedAt": "2026-11-29T12:03:22.096Z",
-      "summary": "ChukiChen 已确认（670e7e4cc58e）",
       "completedAt": "2026-11-29T12:03:22.096Z",
+      "summary": "ChukiChen 已确认（670e7e4cc58e）",
       "evidence": {
         "by": "ChukiChen",
         "commit": "670e7e4cc58ee8bb5498b9189855084b9d1ebfdf",
@@ -39,10 +39,16 @@
       "id": "design",
       "name": "设计确认",
       "required": true,
-      "status": "pending",
-      "attempts": 0,
-      "updatedAt": "2026-11-29T12:00:17.685Z",
-      "summary": "待确认设计"
+      "status": "passed",
+      "attempts": 1,
+      "updatedAt": "2026-11-29T12:03:23.433Z",
+      "summary": "ChukiChen 已确认（7bb1a2c54d96）",
+      "completedAt": "2026-11-29T12:03:23.433Z",
+      "evidence": {
+        "by": "ChukiChen",
+        "commit": "7bb1a2c54d962a368ee252116a4ab4d86f83d4ed",
+        "subject": "5cfd0c44f293b30505775a3ac27429ff52b3d6815045274ed311e4160560211c"
+      }
     },
     {
       "id": "cases",
@@ -90,6 +96,15 @@
       "commit": "670e7e4cc58ee8bb5498b9189855084b9d1ebfdf",
       "subject": "d5e424e18c7120056ac7cabc49f2438a7e430e074f4e7996eadc936800930fea",
       "at": "2026-11-29T12:03:22.096Z"
+    },
+    {
+      "gate": "design",
+      "object": "设计正文",
+      "quote": "",
+      "by": "ChukiChen",
+      "commit": "7bb1a2c54d962a368ee252116a4ab4d86f83d4ed",
+      "subject": "5cfd0c44f293b30505775a3ac27429ff52b3d6815045274ed311e4160560211c",
+      "at": "2026-11-29T12:03:23.433Z"
     }
   ],
   "verifications": [],
