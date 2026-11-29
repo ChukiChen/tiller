@@ -116,65 +116,7 @@
 
 ## 验证
 
-### run-1
-<!-- tiller-verify:v1 {"command":"node '\u002d\u002dtest-name-pattern=^CASE-368 treeDigest 在 Git 与非 Git 目录保持摘要一致且 O\\(1\\) 调用$' \u002d\u002dtest-reporter=./.tiller/local/verify-ZAu4Fc/reporter.mjs \u002d\u002dtest-reporter-destination=.tiller/local/verify-ZAu4Fc/report.jsonl test/git-hotpath-perf.test.mjs","exitCode":0,"tree":"20bc436b07b14f808c64aa2aa917639862290de496b2ec35445cbe15767f9496","commit":"dfb6b3f1123eac955248123f210d6a3d5d4a1dbd"} -->
-- 条件：AC-1
-- 测试：test/git-hotpath-perf.test.mjs::CASE-368 treeDigest 在 Git 与非 Git 目录保持摘要一致且 O(1) 调用
-- 用例：CASE-368
-- 结果：passed
-- 来源：executed
-- 核实：已核实
-- 日志：.tiller/local/20261129-git-hotpath-perf/logs/run-1.log
-- 提交：dfb6b3f1123e
-- 时间：2026-11-29T03:03:06.995Z
-
-### run-2
-<!-- tiller-verify:v1 {"command":"node '\u002d\u002dtest-name-pattern=^CASE-369 caseChangedSinceBase 按变更剪枝并批量读取基线用例文件$' \u002d\u002dtest-reporter=./.tiller/local/verify-SRcJw3/reporter.mjs \u002d\u002dtest-reporter-destination=.tiller/local/verify-SRcJw3/report.jsonl test/git-hotpath-perf.test.mjs","exitCode":0,"tree":"20bc436b07b14f808c64aa2aa917639862290de496b2ec35445cbe15767f9496","commit":"dfb6b3f1123eac955248123f210d6a3d5d4a1dbd"} -->
-- 条件：AC-2
-- 测试：test/git-hotpath-perf.test.mjs::CASE-369 caseChangedSinceBase 按变更剪枝并批量读取基线用例文件
-- 用例：CASE-369
-- 结果：passed
-- 来源：executed
-- 核实：已核实
-- 日志：.tiller/local/20261129-git-hotpath-perf/logs/run-2.log
-- 提交：dfb6b3f1123e
-- 时间：2026-11-29T03:03:19.976Z
-
-### run-3
-<!-- tiller-verify:v1 {"command":"node '\u002d\u002dtest-name-pattern=^CASE-370 acceptFlow 单次自检且 evaluateFlow 复用纯串行只读 Git 快照$' \u002d\u002dtest-reporter=./.tiller/local/verify-7bEa1b/reporter.mjs \u002d\u002dtest-reporter-destination=.tiller/local/verify-7bEa1b/report.jsonl test/git-hotpath-perf.test.mjs","exitCode":0,"tree":"20bc436b07b14f808c64aa2aa917639862290de496b2ec35445cbe15767f9496","commit":"dfb6b3f1123eac955248123f210d6a3d5d4a1dbd"} -->
-- 条件：AC-3
-- 测试：test/git-hotpath-perf.test.mjs::CASE-370 acceptFlow 单次自检且 evaluateFlow 复用纯串行只读 Git 快照
-- 用例：CASE-370
-- 结果：passed
-- 来源：executed
-- 核实：已核实
-- 日志：.tiller/local/20261129-git-hotpath-perf/logs/run-3.log
-- 提交：dfb6b3f1123e
-- 时间：2026-11-29T03:03:30.092Z
-
-### run-4
-<!-- tiller-verify:v1 {"command":"node '\u002d\u002dtest-name-pattern=^CASE-371 入口热路径削减重复 git 调用并保持多仓与 worktree 边界语义$' \u002d\u002dtest-reporter=./.tiller/local/verify-Ww2cEo/reporter.mjs \u002d\u002dtest-reporter-destination=.tiller/local/verify-Ww2cEo/report.jsonl test/git-hotpath-perf.test.mjs","exitCode":0,"tree":"20bc436b07b14f808c64aa2aa917639862290de496b2ec35445cbe15767f9496","commit":"dfb6b3f1123eac955248123f210d6a3d5d4a1dbd"} -->
-- 条件：AC-4
-- 测试：test/git-hotpath-perf.test.mjs::CASE-371 入口热路径削减重复 git 调用并保持多仓与 worktree 边界语义
-- 用例：CASE-371
-- 结果：passed
-- 来源：executed
-- 核实：已核实
-- 日志：.tiller/local/20261129-git-hotpath-perf/logs/run-4.log
-- 提交：dfb6b3f1123e
-- 时间：2026-11-29T03:03:42.311Z
-
-### run-5
-<!-- tiller-verify:v1 {"command":"node '\u002d\u002dtest-name-pattern=^CASE-372 纯串行热路径优化在无并发改动下保持稳定提速与全套无回归$' \u002d\u002dtest-reporter=./.tiller/local/verify-zSDJDq/reporter.mjs \u002d\u002dtest-reporter-destination=.tiller/local/verify-zSDJDq/report.jsonl test/git-hotpath-perf.test.mjs","exitCode":0,"tree":"20bc436b07b14f808c64aa2aa917639862290de496b2ec35445cbe15767f9496","commit":"dfb6b3f1123eac955248123f210d6a3d5d4a1dbd"} -->
-- 条件：AC-5
-- 测试：test/git-hotpath-perf.test.mjs::CASE-372 纯串行热路径优化在无并发改动下保持稳定提速与全套无回归
-- 用例：CASE-372
-- 结果：passed
-- 来源：executed
-- 核实：已核实
-- 日志：.tiller/local/20261129-git-hotpath-perf/logs/run-5.log
-- 提交：dfb6b3f1123e
-- 时间：2026-11-29T03:03:51.773Z
+尚无验证。
 
 ## 自检
 
