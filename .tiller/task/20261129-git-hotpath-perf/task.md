@@ -1,0 +1,109 @@
+# Git 子进程热路径纯串行优化
+
+<!-- tiller-task:v1 {"version":1,"id":"20261129-git-hotpath-perf","type":"improvement","size":"standard","created":"2026-11-29T02:25:09.359Z","base":"2501a842a19aeeb4a0c22af992ce62228448f2f4","scope":["src","test",".tiller/cases",".tiller/specs",".tiller/context"],"format":"structured"} -->
+
+## 需求
+
+### 使用场景
+
+- 场景：以纯串行方式消除 tiller 核心流程中 O(N)、O(AC×Case) 与重复的 Git 子进程调用，在不引入并发且保持全部摘要、检查与边界语义兼容的前提下，大幅降低单命令与全量测试耗时。
+
+### 目标
+
+短目标：以纯串行方式消除 tiller 核心流程中 O(N)、O(AC×Case) 与重复的 Git 子进程调用，在不引入并发且保持全部摘要、检查与边界语义兼容的前提下，大幅降低单命令与全量测试耗时。
+
+交付结果须满足下列验收条件。
+
+<!-- 引用已有 specs，不复制规格全文。 -->
+
+### 业务范围
+
+<!-- 业务做/不做/假设和防跑偏约束；交付路径只记录在任务范围，不在此枚举。 -->
+- 做：完成短目标“以纯串行方式消除 tiller 核心流程中 O(N)、O(AC×Case) 与重复的 Git 子进程调用，在不引入并发且保持全部摘要、检查与边界语义兼容的前提下，大幅降低单命令与全量测试耗时。”，并满足验收条件。
+- 不做：超出该短目标与验收条件的额外行为变更。
+- 假设与待确认：短目标已由用户提供；实现细节以设计确认或现有规格为准。
+
+### 关键行为
+
+<!-- 写用户可观察行为；不塞长命令或实现步骤。 -->
+- AC-1：treeDigest 在 Git 工作树以 O(1) 次数批量计算摘要且与旧实现及 treeDigestAtCommit 一致，非 Git 目录零无效 git 调用
+- AC-2：caseChangedSinceBase 按相对基线变更剪枝并按文件缓存旧内容，消除 O(AC×Case) 重复 git show
+- AC-3：acceptFlow 消除双跑自检，evaluateFlow 与 releaseChecklist 复用单次只读 Git 快照且严格串行
+- AC-4：project-root、worktree、startFlow、commitTaskRecords 与 init-baseline 削减重复串行 git 与冗余身份查询并保持边界语义不变
+- AC-5：新增覆盖 AC-1 至 AC-4 的自动化测试与全局用例，lint/typecheck/build 无回归并输出同等 concurrency=2 下的量化提速对比
+
+### 异常与边界
+
+- 输入无效、依赖或权限不可用时返回明确错误，不静默降级。
+- 未满足任一验收条件时不得声明完成。
+
+### 验收条件
+
+- AC-1: treeDigest 在 Git 工作树以 O(1) 次数批量计算摘要且与旧实现及 treeDigestAtCommit 一致，非 Git 目录零无效 git 调用
+- AC-2: caseChangedSinceBase 按相对基线变更剪枝并按文件缓存旧内容，消除 O(AC×Case) 重复 git show
+- AC-3: acceptFlow 消除双跑自检，evaluateFlow 与 releaseChecklist 复用单次只读 Git 快照且严格串行
+- AC-4: project-root、worktree、startFlow、commitTaskRecords 与 init-baseline 削减重复串行 git 与冗余身份查询并保持边界语义不变
+- AC-5: 新增覆盖 AC-1 至 AC-4 的自动化测试与全局用例，lint/typecheck/build 无回归并输出同等 concurrency=2 下的量化提速对比
+
+## 设计
+
+### 方案
+
+1. **批量 Git 基础能力与身份查询合并（`src/git.ts`）**：
+   - 新增 `runGitWithInput()` 支持向 `git` 子进程标准输入喂入批量路径/对象列表（零并发，单次串行调用）。
+   - 新增 `readGitIdentity()`，以单次 `git config --get-regexp '^user\.(name|email)$'` 替代原有的两次并发/串行 `git config` 查询，供 `assertGitIdentity`、`commitTaskRecords`、`createCommit` 与 `resolveConfirmer` 复用。
+2. **O(1) `treeDigest()` 与精确 Git 归一化（`src/flow-git.ts`）**：
+   - 继承 `.tiller/specs/modules/verification/design.md` 第 7 节语义：通过单次 `git ls-files -s -z` 读取索引内所有已跟踪文件的 blob OID（仅保留 stage=0 且模式为 `100644`/`100755`/`120000` 的普通文件与符号链接），结合单次 `git --no-optional-locks status --porcelain=v1/v2 -z -uall` 识别工作区脏文件、未跟踪文件、删除文件与冲突文件（严格处理 `R`/`C` 双 NUL 字段）。
+   - 干净已跟踪文件（且 `.gitattributes` 未脏）直接采用索引 blob OID；工作区修改/未跟踪/冲突的普通文件通过单次 `git hash-object --stdin-paths` 批量计算（符号链接沿用 `readlink` + `contentDigest`）；非 Git 工作树直接 `walkFiles` + 纯 Node `contentDigest`，不逐文件拉起失败的 `git hash-object`。
+3. **单次命令级只读 Git 快照 `FlowGitSnapshot`（`src/flow-git.ts`、`src/flow-check.ts`、`src/release.ts`）**：
+   - 生命周期严格限定在单次 `evaluateFlow()` 调用内，全过程严格串行执行，不引入跨命令缓存或命令内 `Promise.all` 并发拉起 `git`。
+   - 用单次 `git --no-optional-locks status --porcelain=v2 --branch -z -uall` 同时获取：是否 Git 工作树、`HEAD` 提交 OID、当前分支名、全部暂存/工作区/未跟踪改动，替代原有重复的 `is-inside-work-tree`、`branch --show-current`、`rev-parse HEAD`、3 遍 `scopedWorkingChanges`/`dirtyTaskScope`。
+   - 用单次 `git diff --name-status -z <base>` 同时支撑 `changedFiles`、`weakensTests` 删除/修改测试清单及 `caseChangedSinceBase` 变更文件剪枝；当 `HEAD === base` 时直接跳过 `git log <base>..HEAD`。
+   - `weakensTests` 与 `caseChangedSinceBase` 对确实发生变更的测试/用例文件，按文件路径去重并通过单次 `git cat-file --batch` 批量读取 `<base>:<path>` 内容，消除 O(K) 与 O(AC×Case) 重复 `git show`。
+   - `releaseChecklist` 接收可选快照参数，直接复用已解析的 `ls-files` 跟踪集、`status` 脏工作树与提交存在性。
+4. **消除 `acceptFlow` 双跑与入口热路径冗余（`src/flow.ts`、`src/project-root.ts`、`src/task-worktrees.ts`、`src/init-baseline.ts`、`src/confirmer.ts`）**：
+   - `acceptFlow` 保留 `resolveTaskCheckout` 入口契约，在单次工程锁内仅执行一次 `readTask`、`specMountIssues` 与 `evaluateFlow`，再直接写入并提交验收确认，彻底消除双跑。
+   - `resolveProjectRoot` 先检查候选目录 `.git`：`isDirectory()` 且位于 `/.tiller/local/` 之外直接返回主检出（0 次 `git`）；linked worktree 的 `.git` 为文本文件 `gitdir: .../.git/worktrees/<name>` 时直接反推主仓根并核验 `.tiller/project.json`（0 次 `git`）；非标准或嵌套布局回退原有 `git` 解析逻辑。
+   - `assertRepository` 正常路径以单次 `git rev-parse --is-inside-work-tree --show-toplevel HEAD^{commit}` 替代 3 次串行调用；`startFlow` 复⽤初次 `changedFiles` 结果给 `mirrorPrimaryDirtyIntoWorktree`；`cleanupTaskWorktrees` 去掉每棵 worktree 拆除后多余的逐次 `worktree prune`（保留末尾按源仓去重的统一 `prune`）；`assertInitEnvironment` 与 `createInitBaseline` 合并 3 次 `rev-parse` 并避免重复探测。
+
+### 失败处理
+
+- 批量 `git hash-object --stdin-paths` 遇到含换行/特殊首引号路径或执行失败（例如扫描期间文件被并发删除）时，逐文件回退到 `fileDigest` 并沿用原有 stale-observation 跳过语义。
+- `git cat-file --batch` 读取失败或对象缺失时，对单个路径按原有 `git show` 失败分支处理（用例视作新增/变更、测试视作跳过），不吞错误也不产生假通过。
+- `resolveProjectRoot` 任何 `.git` 文件解析异常、路径不存在或处于非标准布局（如初始化 worktree 尚无主仓 `project.json`）时，自动回退既有 `rev-parse` + `worktree list` 路径，保证行为 100% 兼容。
+- `assertRepository` 合并 `rev-parse` 失败时，回退细分检查以保留精确的 `GIT_UNAVAILABLE`、`WORKTREE_NOT_GIT_REPOSITORY` 与 `WORKTREE_HEAD_MISSING` 错误码。
+
+### 取舍
+
+- **选择纯串行降调用次数，放弃进程内 `Promise.all` 并发与提高测试并发度**：Windows 上多进程并发拉 `git` 仍存在进程创建与文件锁竞争且未减少实际 CPU/IO 工作量；将单次命令 `git` 调用从 45–1,400 次降至 3–5 次后，单命令纯串行即可达亚秒级，既治本又无竞态风险。
+- **选择命令级临时只读快照，放弃跨命令持久缓存**：避免外部手动 `git` 操作导致缓存失效与数据陈旧。
+- **选择 `git` 批量协议（`ls-files -s`、`status --porcelain=v2`、`hash-object --stdin-paths`、`cat-file --batch`），放弃引入 libgit2 原生依赖**：保持零原生编译依赖、跨平台一致，并完整保留 Git 原生 `.gitattributes` / `core.autocrlf` 语义。
+
+### 影响与风险
+
+- 受影响模块为 `src` 核心 Git/流程层与 `test`/`.tiller` 回归资产；所有现有导出函数签名保持向后兼容（快照为可选参数）。
+- 主要风险在于 `status --porcelain=v2 -z` 与 `cat-file --batch` 的二进制/字节长度解析及特殊路径（空格、中文、重命名、符号链接、子模块、非 Git 目录）边界；通过精确按字节长度切片解析（`Buffer`）及针对性单元测试覆盖全部边界进行缓解。
+- 历史用例总数断言随新增用例同步更新，不削弱任何已有断言；版本号保持 `0.5.0`，不修改 `package.json`。
+
+### 验证入口
+
+- `npm run lint && npm run typecheck && npm run build`
+- `node --test test/git-hotpath-perf.test.mjs`
+- `node --test test/flow-cli.test.mjs test/flow-hardening.test.mjs test/worktree-task-root.test.mjs test/task-worktrees.test.mjs test/review-release.test.mjs test/case-redesign.test.mjs`
+- `npm test`（默认 `concurrency=2`，与 `1,724.6s` 基线同口径对比）
+
+## 确认
+
+| 部分 | 确认人 | 时间 | 短提交 | 原话 |
+| --- | --- | --- | --- | --- |
+| 需求 | ChukiChen | 2026-11-29T02:25:51.696Z | 2501a842a19a | 确认需求与设计，20261129-test-speed-optimization 清理掉 |
+
+<!-- tiller-confirm:v1 {"gate":"requirements","object":"需求正文（目标、范围与验收条件）","subject":"c28ffe2611f969ede179c33b9e1061d8b40b2cb5a0d7f3e2ef695f4764c3bb98","commit":"2501a842a19aeeb4a0c22af992ce62228448f2f4","by":"ChukiChen","quote":"确认需求与设计，20261129-test-speed-optimization 清理掉","at":"2026-11-29T02:25:51.696Z"} -->
+
+## 验证
+
+尚无验证。
+
+## 自检
+
+交付前运行 check；验收后运行 accept。
