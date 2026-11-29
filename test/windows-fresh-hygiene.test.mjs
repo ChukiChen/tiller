@@ -260,10 +260,15 @@ test('CASE-351 isolated CR keeps task criteria, confirmations, verification and 
   assert.equal(staleDesign.confirmations.find(item => item.gate === 'design').confirmed, false);
   assert.equal(staleDesign.acceptance.confirmed, false);
 
-  const verificationChanged = canonical.replace('- 结果：passed', '- 结果：failed');
-  writeFileSync(taskRecord(root, id), verificationChanged);
+  writeFileSync(taskRecord(root, id), canonical);
+  const statePath = join(dirname(taskRecord(root, id)), 'state.json');
+  const originalState = readFileSync(statePath, 'utf8');
+  const tamperedState = JSON.parse(originalState);
+  tamperedState.verifications[0].result = 'failed';
+  writeFileSync(statePath, `${JSON.stringify(tamperedState, null, 2)}\n`);
   const staleVerification = await flow.inspectFlow(root, id);
   assert.equal(staleVerification.acceptance.confirmed, false);
+  writeFileSync(statePath, originalState);
 });
 
 test('CASE-348 fresh clone uniquely binds initBaseline.commit through merged integration commits', async t => {

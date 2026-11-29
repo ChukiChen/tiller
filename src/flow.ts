@@ -9,10 +9,8 @@ import {
   applyChanges, assertSafePath, inspectSafePaths, readTextIfExists, validateRelativePath, withProjectLock,
   type ResolvedInputPath,
 } from './files.js';
-import { runGit } from './git.js';
 import { assertGitIdentity, assertInitBaselineReady, isInitBaselineId, proveInitBaselineMerged } from './init-baseline.js';
 import { planItemForAttachment, readPlanItem } from './plans.js';
-import { findMergedIntegration, platformToken, resolvePlatformRepository } from './platform-api.js';
 import { resolveProjectRoot, resolveTaskCheckout } from './project-root.js';
 import { releaseChecklist } from './release.js';
 import { taskIdWarnings, validateTaskId } from './task-id.js';
@@ -20,7 +18,6 @@ import {
   cleanupTaskWorktrees, createTaskWorktrees, finalizeTaskCleanup, managementWorktreePath, rollbackTaskWorktrees,
   syncTaskRecordsToWorktrees, taskBranchName, writeTaskWorktreeState,
 } from './task-worktrees.js';
-import type { ProjectMetadata } from './types.js';
 import { evaluateFlow, evaluateTaskStages, latestAcceptance, taskStageForTask } from './flow-check.js';
 import {
   assertTaskOpen, criteriaList, designFieldIssues, discoverTaskIds, emptyDesignTemplate,
@@ -31,7 +28,7 @@ import {
   writeTaskState,
 } from './flow-doc.js';
 import {
-  commitTaskRecords, currentCommit, fileDigestsBatch, mirrorPrimaryDirtyIntoWorktree, readGitStatus,
+  commitTaskRecords, currentCommit, fileDigestsBatch, mirrorPrimaryDirtyIntoWorktree, proveTaskMerged, readGitStatus,
 } from './flow-git.js';
 import { bumpStageAttempt, createInitialStages, stageRequired } from './flow-stages.js';
 import {
@@ -471,58 +468,6 @@ export async function releaseFlow(rootInput: string, id: string) {
     id, path: task.path, statePath: task.statePath, stage: stage.stage, stageReason: stage.reason,
     ...(acceptance?.commit ? { acceptanceCommit: acceptance.commit } : {}), ...checklist,
   };
-}
-
-interface TaskMergeProof { merged: boolean; detail: string }
-
-async function proveTaskMerged(root: string, taskRoot: string, id: string, metadata: ProjectMetadata,
-  task: FlowTask): Promise<TaskMergeProof> {
-  const docRelative = taskPath(id);
-  const stateRelative = taskStatePath(id);
-  const currentDoc = await readTextIfExists(taskRoot, docRelative);
-  const currentState = await readTextIfExists(taskRoot, stateRelative);
-  const trackedDoc = await runGit(root, ['show', `HEAD:${docRelative}`]);
-  const trackedState = await runGit(root, ['show', `HEAD:${stateRelative}`]);
-  if (currentDoc !== null && currentState !== null
-    && trackedDoc.ok && trackedDoc.stdout === currentDoc
-    && trackedState.ok && trackedState.stdout === currentState) {
-    return { merged: true, detail: `主检出的跟踪任务记录与 ${id} 的当前验收记录一致。` };
-  }
-
-  const branch = taskBranchName(task.meta);
-  const tip = await runGit(root, ['rev-parse', '--verify', `refs/heads/${branch}`]);
-  if (tip.ok) {
-    const candidates = [
-      'HEAD', 'refs/heads/main', 'refs/heads/master',
-      'refs/remotes/origin/main', 'refs/remotes/origin/master',
-    ];
-    for (const candidate of candidates) {
-      if ((await runGit(root, ['merge-base', '--is-ancestor', tip.stdout.trim(), candidate])).ok) {
-        return { merged: true, detail: `任务分支 ${branch} 已进入 ${candidate} 的历史。` };
-      }
-    }
-  }
-
-  let detail = '平台未确认该任务分支已合入';
-  if (!tip.ok) {
-    detail = `无法读取任务分支 ${branch} 的当前 tip，不能证明合入`;
-    return { merged: false, detail };
-  }
-  try {
-    const repository = await resolvePlatformRepository(root, metadata.platform ?? 'github');
-    const token = platformToken(repository.platform);
-    if (!token) {
-      detail = `缺少 ${repository.platform === 'github' ? 'GITHUB_TOKEN/GH_TOKEN' : 'GITLAB_TOKEN/GL_TOKEN'}，无法确认平台合入状态`;
-    } else {
-      const merged = await findMergedIntegration(repository, token, branch, tip.stdout.trim());
-      if (merged) {
-        return { merged: true, detail: `平台已确认任务分支 ${branch} 当前 tip 的 PR/MR #${merged.number} 合入。` };
-      }
-    }
-  } catch (error) {
-    detail = `平台合入状态查询失败：${(error as Error).message}`;
-  }
-  return { merged: false, detail };
 }
 
 export async function closeFlow(rootInput: string, id: string, reasonInput: string, abandon = false,
