@@ -23,10 +23,10 @@ const HELP = `tiller ${CLI_VERSION} — 默认工作流
   tiller plan confirm <YYYYMMDD-plan-id> [--by <确认人>] [--quote "<可选原话>"] [--commit <oid>] [--path <root>]
   tiller plan status <YYYYMMDD-plan-id> [--path <root>]
   tiller plan attach <YYYYMMDD-task-id> --plan <YYYYMMDD-plan-id> --item <条目> [--path <root>]
-  tiller start <YYYYMMDD-task-id> --title <标题> (--requirement <需求正文> | --requirement-file <.tiller/specs/...>) [--criterion "AC-1=<验收条件>" ...] [--type feature] [--size small|standard] [--complexity low|medium|high|very-high] [--estimate <如 2h|0.5d>] [--target <相对路径> ...] [--summary <中文摘要>] [--slug <英文描述>] [--plan <YYYYMMDD-plan-id> --item <条目>] [--skip-init-gate] [--path <root>]
+  tiller start <YYYYMMDD-task-id> --title <标题> (--requirement <需求正文> | --requirement-file <.tiller/specs/...>) [--criterion "AC-1=<验收条件>" ...] [--type feature] [--size small|standard] [--no-spec-change --spec-reason "<理由>"] [--no-design-sync --design-reason "<理由>"] [--complexity low|medium|high|very-high] [--estimate <如 2h|0.5d>] [--target <相对路径> ...] [--summary <中文摘要>] [--slug <英文描述>] [--plan <YYYYMMDD-plan-id> --item <条目>] [--skip-init-gate] [--path <root>]
   tiller resume [YYYYMMDD-task-id] [--path <root>]
   tiller stats [path] [--type <类型>] [--size small|standard] [--stage <阶段或环节>] [--since YYYY-MM-DD] [--until YYYY-MM-DD] [--json] [--path <root>]
-  tiller confirm <YYYYMMDD-task-id> requirements|design|acceptance [--by <确认人>] [--quote "<可选原话>"] [--commit <oid>] [--complexity low|medium|high|very-high] [--estimate <如 2h|0.5d>] [--path <root>]
+  tiller confirm <YYYYMMDD-task-id> requirements|design|acceptance [--by <确认人>] [--quote "<可选原话>"] [--commit <oid>] [--no-spec-change --spec-reason "<理由>"] [--no-design-sync --design-reason "<理由>"] [--complexity low|medium|high|very-high] [--estimate <如 2h|0.5d>] [--path <root>]
   tiller case add <YYYYMMDD-task-id> --module <模块> --kind behavior|interface|performance|security --title <标题> --expected "<预期结果>" --criterion AC-n [--criterion ...] [--precondition <条件> ...] [--step <步骤> ...] [--input <输入> ...] [--input-file <文件> ...] [--priority high|medium|low] [--spec <specs 引用> ...] [--path <root>]
   tiller case add <YYYYMMDD-task-id> --scenario <场景名> --module <模块> [--module ...] --title <标题> --expected "<预期结果>" --criterion AC-n [--criterion ...] [--spec <specs 引用> ...] [--path <root>]
   tiller verify <YYYYMMDD-task-id> --criterion AC-1 [--criterion ...] --test "<文件::测试名>" [--expect-fail] [--verbose] [--path <root>]
@@ -50,7 +50,7 @@ const HELP = `tiller ${CLI_VERSION} — 默认工作流
 - small：需求确认 → 实现 → 验证；standard：需求 → 设计 → 实现 → 验证。确认记录人、时间、摘要和提交，原话可选。
 - 默认人工节点只有需求、设计和交付验收；规划、合入、发布按需确认，没有阶段或审计命令。
 - 大功能可先写 .tiller/plans/<id>.md 并确认；start 挂到条目时默认继承粒度，依赖未验收会阻塞。
-- task.md 与 state.json 纯分离：start 生成结构化需求写入 task.md（仅保留人读需求与设计正文，无 HTML 注释元数据），state.json 保存元信息、按 11 种任务类型与 small/standard 冻结的 stages 环节状态、确认、验证与评审事实（不兼容旧注释格式）。start 引用稳定 specs；--requirement 仅短目标单行，完整需求正文与 AC-n 只用 --requirement-file（必须位于 .tiller/specs/），文件“验收条件”中的 - AC-n: 正文会导入任务，因此可省略 --criterion；文件无 AC-n 时仍须提供。confirm/verify/review/accept/reopen 仅写 state.json（不改 task.md），确认（含 accept）写入后自动提交本任务记录。任务只引用同一 specs 路径与 AC-n，不写模块前缀或“对照”平行列表；确认前校验正文，原话只作可选附注。任务引用 specs 后，新增或改写的验收点必须先回写全局 specs（必要时 cases/rules），否则 confirm/check/accept 以 SPEC_OVERFLOW 阻断并要求重新确认。verify 自主执行测试并从私有报告核实。
+- task.md 与 state.json 纯分离：start 生成结构化需求写入 task.md（仅保留人读需求与设计正文，无 HTML 注释元数据），state.json 保存元信息、按 11 种任务类型与 small/standard 冻结的 stages 环节状态、确认、验证与评审事实（不兼容旧注释格式）。start 引用稳定 specs；--requirement 仅短目标单行，完整需求正文与 AC-n 只用 --requirement-file（必须位于 .tiller/specs/），文件“验收条件”中的 - AC-n: 正文会导入任务，因此可省略 --criterion；文件无 AC-n 时仍须提供。confirm/verify/review/accept/reopen 仅写 state.json（不改 task.md），确认（含 accept）写入后自动提交本任务记录。任务只引用同一 specs 路径与 AC-n，不写模块前缀或“对照”平行列表；确认前校验正文，原话只作可选附注。4 类代码任务（feature/improvement/bugfix/migration）在 confirm/check/accept 须挂载稳定 specs（模块专题 specs 须在同模块主 requirements.md 挂链）或用 --no-spec-change --spec-reason 显式豁免；standard 代码任务同步校验对应模块主 design.md（或顶层 design.md）已更新且非空壳，或用 --no-design-sync --design-reason 显式豁免；引用 specs 后新增或改写验收点仍以 SPEC_OVERFLOW 阻断。verify 自主执行测试并从私有报告核实。
 - stats 扫描 state.json 汇总任务分布与环节健康度，静默跳过无 state.json 的历史任务目录；6 类非代码任务按各自必需环节流转，不强求单元测试。
 - review 记录独立评审发现；未解决阻塞项会阻断 check/accept。release 只做发布门禁，不发布包。check 汇总发布清单；已验收任务按验收提交读取代码树与测试，之后代码漂移不误报过期。check 只读，不重写 task.md 或弄脏工作区。
 - start 只把任务记录写入任务 worktree，不在 primary 留种子；confirm/accept 写确认后自动提交本任务 .tiller/task/<id>/。init/start 在首次自动提交或建树前预检 Git user.name/user.email，缺失时给出全局设置命令。
@@ -115,6 +115,8 @@ export async function runCli(rawArgs = process.argv.slice(2)): Promise<void> {
         resolve: { type: 'string', multiple: true }, apply: { type: 'string' }, 'init-apply': { type: 'boolean' }, abandon: { type: 'boolean' },
         'skip-init-gate': { type: 'boolean' }, 'keep-branch': { type: 'boolean' }, 'draft-only': { type: 'boolean' },
         'clear-premature': { type: 'boolean' },
+        'no-spec-change': { type: 'boolean' }, 'spec-reason': { type: 'string' },
+        'no-design-sync': { type: 'boolean' }, 'design-reason': { type: 'string' },
         complexity: { type: 'string' }, estimate: { type: 'string' },
         stage: { type: 'string' }, since: { type: 'string' }, until: { type: 'string' },
       },
@@ -138,9 +140,9 @@ export async function runCli(rawArgs = process.argv.slice(2)): Promise<void> {
       const doctorCommand = command === 'doctor';
       const statsCommand = command === 'stats';
       const allowed = flowCommand
-        ? command === 'start' ? ['path', 'title', 'requirement', 'requirement-file', 'type', 'size', 'complexity', 'estimate', 'target', 'criterion', 'plan', 'item', 'slug', 'summary', 'skip-init-gate']
+        ? command === 'start' ? ['path', 'title', 'requirement', 'requirement-file', 'type', 'size', 'no-spec-change', 'spec-reason', 'no-design-sync', 'design-reason', 'complexity', 'estimate', 'target', 'criterion', 'plan', 'item', 'slug', 'summary', 'skip-init-gate']
           : command === 'resume' ? ['path']
-            : command === 'confirm' ? ['path', 'quote', 'by', 'commit', 'complexity', 'estimate', 'allow-reported']
+            : command === 'confirm' ? ['path', 'quote', 'by', 'commit', 'no-spec-change', 'spec-reason', 'no-design-sync', 'design-reason', 'complexity', 'estimate', 'allow-reported']
               : command === 'verify' ? ['path', 'criterion', 'test', 'case', 'command', 'result', 'reported', 'reason', 'expect-fail', 'verbose', 'clear-premature']
                 : command === 'accept' ? ['path', 'quote', 'by', 'commit', 'complexity', 'estimate', 'allow-reported']
                   : command === 'review' ? ['path', 'by', 'finding', 'blocking', 'resolve']
@@ -183,6 +185,10 @@ export async function runCli(rawArgs = process.argv.slice(2)): Promise<void> {
             ...(values.type === undefined ? {} : { type: values.type }), ...(values.size === undefined ? {} : { size: values.size }),
             ...(values.complexity === undefined ? {} : { complexity: values.complexity }),
             ...(values.estimate === undefined ? {} : { estimate: values.estimate }),
+            ...(values['no-spec-change'] === undefined ? {} : { noSpecChange: values['no-spec-change'] }),
+            ...(values['spec-reason'] === undefined ? {} : { specReason: values['spec-reason'] }),
+            ...(values['no-design-sync'] === undefined ? {} : { noDesignSync: values['no-design-sync'] }),
+            ...(values['design-reason'] === undefined ? {} : { designReason: values['design-reason'] }),
             ...(values.target === undefined ? {} : { targets: values.target }), criteria: values.criterion ?? [],
             ...(values.slug === undefined ? {} : { slug: values.slug }),
             ...(values.summary === undefined ? {} : { summary: values.summary }),
@@ -202,6 +208,10 @@ export async function runCli(rawArgs = process.argv.slice(2)): Promise<void> {
             ...(values.commit === undefined ? {} : { commit: values.commit }),
             ...(values.complexity === undefined ? {} : { complexity: values.complexity }),
             ...(values.estimate === undefined ? {} : { estimate: values.estimate }),
+            ...(values['no-spec-change'] === undefined ? {} : { noSpecChange: values['no-spec-change'] }),
+            ...(values['spec-reason'] === undefined ? {} : { specReason: values['spec-reason'] }),
+            ...(values['no-design-sync'] === undefined ? {} : { noDesignSync: values['no-design-sync'] }),
+            ...(values['design-reason'] === undefined ? {} : { designReason: values['design-reason'] }),
             ...(values['allow-reported'] === undefined ? {} : { allowReported: values['allow-reported'] }),
           });
         } else if (command === 'verify') {

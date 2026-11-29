@@ -268,9 +268,30 @@ export function completeDesign(root, id) {
 }
 
 export function confirmTask(root, id, gate, ...args) {
-  if (gate === 'requirements') completeRequirement(root, id);
-  if (gate === 'design') completeDesign(root, id);
-  return cli(root, 'confirm', id, gate, ...args);
+  const extra = [...args];
+  const checkout = taskRecordRoot(root, id);
+  const statePath = join(checkout, `.tiller/task/${id}/state.json`);
+  const docPath = join(checkout, `.tiller/task/${id}/task.md`);
+  let state = null;
+  try { state = JSON.parse(readFileSync(statePath, 'utf8')); } catch { /* ignore */ }
+  const codeTask = state && ['feature', 'bugfix', 'improvement', 'migration'].includes(state.type);
+  if (gate === 'requirements') {
+    completeRequirement(root, id);
+    if (codeTask && !extra.includes('--no-spec-change') && !state.requirementFile && !state.specSync?.requirements) {
+      let doc = '';
+      try { doc = readFileSync(docPath, 'utf8'); } catch { /* ignore */ }
+      if (!/(?:需求来源|需求引用|引用\s*specs|specs\s*引用)\s*[:：]?[^\n]*\.tiller\/specs\//u.test(doc)) {
+        extra.push('--no-spec-change', '--spec-reason', '测试夹具不涉及全局需求规格变更');
+      }
+    }
+  }
+  if (gate === 'design') {
+    completeDesign(root, id);
+    if (codeTask && state.size === 'standard' && !extra.includes('--no-design-sync') && !state.specSync?.design) {
+      extra.push('--no-design-sync', '--design-reason', '测试夹具不涉及模块主设计变更');
+    }
+  }
+  return cli(root, 'confirm', id, gate, ...extra);
 }
 
 function hasRepositoryAncestor(pathname) {

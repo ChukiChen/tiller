@@ -1,0 +1,350 @@
+{
+  "version": 2,
+  "id": "20261129-spec-sync-gate",
+  "title": "代码任务全局规格与模块设计同步强门禁",
+  "type": "feature",
+  "size": "standard",
+  "stage": "已验收",
+  "stageReason": "交付验收有效。",
+  "createdAt": "2026-11-29T13:17:40.394Z",
+  "updatedAt": "2026-11-29T14:29:03.681Z",
+  "base": "0b55a450caf9361e2bc12ffc35cfd735ae8f1f7c",
+  "scope": [
+    "src",
+    "test",
+    "resources",
+    "scripts",
+    "AGENTS.md",
+    ".tiller/specs",
+    ".tiller/rules",
+    ".tiller/cases",
+    ".tiller/usage.md",
+    ".tiller/context",
+    ".tiller/project.json"
+  ],
+  "format": "structured",
+  "slug": "spec-sync-gate",
+  "summary": "代码任务须挂载全局specs或显式豁免，standard同步校验模块design",
+  "stages": [
+    {
+      "id": "requirements",
+      "name": "需求确认",
+      "required": true,
+      "status": "passed",
+      "attempts": 1,
+      "updatedAt": "2026-11-29T13:27:18.832Z",
+      "completedAt": "2026-11-29T13:27:18.832Z",
+      "summary": "ChukiChen 已确认（0b55a450caf9）",
+      "evidence": {
+        "by": "ChukiChen",
+        "commit": "0b55a450caf9361e2bc12ffc35cfd735ae8f1f7c",
+        "subject": "d00aee31c87842065823c114f2abb69d7e3cd5bfed6443fbf5a7e8c1aec57c63"
+      }
+    },
+    {
+      "id": "design",
+      "name": "设计确认",
+      "required": true,
+      "status": "passed",
+      "attempts": 1,
+      "updatedAt": "2026-11-29T13:30:51.468Z",
+      "completedAt": "2026-11-29T13:30:51.468Z",
+      "summary": "ChukiChen 已确认（e069cbc8e900）",
+      "evidence": {
+        "by": "ChukiChen",
+        "commit": "e069cbc8e900f6974120264a52279b5648a540fa",
+        "subject": "1d8eca6148e16011844d0493a1415131e32c92c2d789057d7fad9786c887daec"
+      }
+    },
+    {
+      "id": "cases",
+      "name": "用例设计",
+      "required": true,
+      "status": "passed",
+      "attempts": 0,
+      "updatedAt": "2026-11-29T13:17:40.394Z",
+      "summary": "全部 5 条 AC 已关联全局用例",
+      "evidence": {
+        "coveredCriteria": 5,
+        "totalCriteria": 5
+      }
+    },
+    {
+      "id": "verify",
+      "name": "测试验证",
+      "required": true,
+      "status": "passed",
+      "attempts": 10,
+      "updatedAt": "2026-11-29T14:24:50.159Z",
+      "completedAt": "2026-11-29T14:24:50.159Z",
+      "summary": "5/5 条 AC 验证通过并核实",
+      "evidence": {
+        "coveredCriteria": 5,
+        "totalCriteria": 5,
+        "runs": 10,
+        "tree": "36fd2e82898175b3ae79f2bd1e20d1464d83041ccba803d2fb92cd23d19a70eb"
+      }
+    },
+    {
+      "id": "review",
+      "name": "独立评审",
+      "required": false,
+      "status": "skipped",
+      "attempts": 0,
+      "updatedAt": "2026-11-29T13:17:40.394Z",
+      "summary": "按需执行"
+    },
+    {
+      "id": "acceptance",
+      "name": "交付验收",
+      "required": true,
+      "status": "passed",
+      "attempts": 1,
+      "updatedAt": "2026-11-29T14:29:03.681Z",
+      "summary": "ChukiChen 已验收（771a4a7b4ff8）",
+      "completedAt": "2026-11-29T14:29:03.681Z",
+      "evidence": {
+        "by": "ChukiChen",
+        "commit": "771a4a7b4ff88ae580ab91729191bf6d94ae153e",
+        "subject": "9e76de2e797691ebbff67b95627a8d9a6da8c22d4957e5d18b002c12c4554d34"
+      }
+    }
+  ],
+  "timing": {
+    "mode": "estimated",
+    "idleGapMs": 600000,
+    "wallClockMs": 4283287,
+    "activeMs": 845392,
+    "verifyMs": 117558,
+    "humanWaitMs": 430946,
+    "idleMs": 3006949,
+    "byStage": {
+      "requirements": 494880,
+      "design": 102929,
+      "verify": 247583
+    },
+    "samples": 54
+  },
+  "effort": {
+    "humanEstimateMs": 97200000,
+    "formulaMs": 97200000,
+    "source": "formula",
+    "complexity": "high",
+    "complexitySource": "auto",
+    "basis": "feature/standard/high, 5 AC, 5 cases, 39 files, +342/-46 code, +412/-29 test, +285/-44 doc",
+    "updatedAt": "2026-11-29T14:29:03.681Z"
+  },
+  "confirmations": [
+    {
+      "gate": "requirements",
+      "object": "需求正文（目标、范围与验收条件）",
+      "quote": "通过",
+      "by": "ChukiChen",
+      "commit": "0b55a450caf9361e2bc12ffc35cfd735ae8f1f7c",
+      "subject": "d00aee31c87842065823c114f2abb69d7e3cd5bfed6443fbf5a7e8c1aec57c63",
+      "at": "2026-11-29T13:27:18.832Z"
+    },
+    {
+      "gate": "design",
+      "object": "设计正文",
+      "quote": "通过",
+      "by": "ChukiChen",
+      "commit": "e069cbc8e900f6974120264a52279b5648a540fa",
+      "subject": "1d8eca6148e16011844d0493a1415131e32c92c2d789057d7fad9786c887daec",
+      "at": "2026-11-29T13:30:51.468Z"
+    },
+    {
+      "gate": "acceptance",
+      "object": "当前交付（需求、设计、验证与提交）",
+      "quote": "通过验收， 自动合并提交完成任务",
+      "by": "ChukiChen",
+      "commit": "771a4a7b4ff88ae580ab91729191bf6d94ae153e",
+      "subject": "9e76de2e797691ebbff67b95627a8d9a6da8c22d4957e5d18b002c12c4554d34",
+      "at": "2026-11-29T14:29:03.681Z"
+    }
+  ],
+  "verifications": [
+    {
+      "id": "run-1",
+      "criterion": "AC-1",
+      "test": "test/spec-sync-gate.test.mjs::CASE-390 代码任务需求规格同步强门禁与显式豁免",
+      "command": "node '--test-name-pattern=^CASE-390 代码任务需求规格同步强门禁与显式豁免$' --test-reporter=./.tiller/local/verify-nJPTsU/reporter.mjs --test-reporter-destination=.tiller/local/verify-nJPTsU/report.jsonl test/spec-sync-gate.test.mjs",
+      "result": "passed",
+      "cases": [
+        "CASE-390"
+      ],
+      "exitCode": 0,
+      "commit": "7e89069adf4d707e031e05a00bcd35f3a519c276",
+      "at": "2026-11-29T14:21:44.605Z",
+      "tree": "396c42213ba01495c843d9ff3126a2840ae30335d608b7239a63a19541c32e4b",
+      "source": "executed",
+      "evidence": "verified",
+      "log": ".tiller/local/20261129-spec-sync-gate/logs/run-1.log",
+      "durationMs": 14626
+    },
+    {
+      "id": "run-2",
+      "criterion": "AC-2",
+      "test": "test/spec-sync-gate.test.mjs::CASE-391 模块专题规格须在模块主 requirements.md 挂链",
+      "command": "node '--test-name-pattern=^CASE-391 模块专题规格须在模块主 requirements\\.md 挂链$' --test-reporter=./.tiller/local/verify-CqwRNj/reporter.mjs --test-reporter-destination=.tiller/local/verify-CqwRNj/report.jsonl test/spec-sync-gate.test.mjs",
+      "result": "passed",
+      "cases": [
+        "CASE-391"
+      ],
+      "exitCode": 0,
+      "commit": "7e89069adf4d707e031e05a00bcd35f3a519c276",
+      "at": "2026-11-29T14:21:54.841Z",
+      "tree": "396c42213ba01495c843d9ff3126a2840ae30335d608b7239a63a19541c32e4b",
+      "source": "executed",
+      "evidence": "verified",
+      "log": ".tiller/local/20261129-spec-sync-gate/logs/run-2.log",
+      "durationMs": 9065
+    },
+    {
+      "id": "run-3",
+      "criterion": "AC-3",
+      "test": "test/spec-sync-gate.test.mjs::CASE-392 standard 代码任务模块主 design.md 同步强门禁与豁免失效",
+      "command": "node '--test-name-pattern=^CASE-392 standard 代码任务模块主 design\\.md 同步强门禁与豁免失效$' --test-reporter=./.tiller/local/verify-DjhygU/reporter.mjs --test-reporter-destination=.tiller/local/verify-DjhygU/report.jsonl test/spec-sync-gate.test.mjs",
+      "result": "passed",
+      "cases": [
+        "CASE-392"
+      ],
+      "exitCode": 0,
+      "commit": "7e89069adf4d707e031e05a00bcd35f3a519c276",
+      "at": "2026-11-29T14:22:10.831Z",
+      "tree": "396c42213ba01495c843d9ff3126a2840ae30335d608b7239a63a19541c32e4b",
+      "source": "executed",
+      "evidence": "verified",
+      "log": ".tiller/local/20261129-spec-sync-gate/logs/run-3.log",
+      "durationMs": 14951
+    },
+    {
+      "id": "run-4",
+      "criterion": "AC-4",
+      "test": "test/spec-sync-gate.test.mjs::CASE-393 规格同步豁免状态持久化、check 只读、安全校验与历史兼容",
+      "command": "node '--test-name-pattern=^CASE-393 规格同步豁免状态持久化、check 只读、安全校验与历史兼容$' --test-reporter=./.tiller/local/verify-8SAoeU/reporter.mjs --test-reporter-destination=.tiller/local/verify-8SAoeU/report.jsonl test/spec-sync-gate.test.mjs",
+      "result": "failed",
+      "cases": [
+        "CASE-393"
+      ],
+      "exitCode": 1,
+      "commit": "7e89069adf4d707e031e05a00bcd35f3a519c276",
+      "at": "2026-11-29T14:22:29.874Z",
+      "tree": "396c42213ba01495c843d9ff3126a2840ae30335d608b7239a63a19541c32e4b",
+      "source": "executed",
+      "evidence": "verified",
+      "log": ".tiller/local/20261129-spec-sync-gate/logs/run-4.log",
+      "durationMs": 17887
+    },
+    {
+      "id": "run-5",
+      "criterion": "AC-5",
+      "test": "test/spec-sync-gate.test.mjs::CASE-394 受管规则前置告知、专题挂链约定、必读预算与 0.5.0 契约",
+      "command": "node '--test-name-pattern=^CASE-394 受管规则前置告知、专题挂链约定、必读预算与 0\\.5\\.0 契约$' --test-reporter=./.tiller/local/verify-nfZTGS/reporter.mjs --test-reporter-destination=.tiller/local/verify-nfZTGS/report.jsonl test/spec-sync-gate.test.mjs",
+      "result": "passed",
+      "cases": [
+        "CASE-394"
+      ],
+      "exitCode": 0,
+      "commit": "7e89069adf4d707e031e05a00bcd35f3a519c276",
+      "at": "2026-11-29T14:22:32.904Z",
+      "tree": "396c42213ba01495c843d9ff3126a2840ae30335d608b7239a63a19541c32e4b",
+      "source": "executed",
+      "evidence": "verified",
+      "log": ".tiller/local/20261129-spec-sync-gate/logs/run-5.log",
+      "durationMs": 1828
+    },
+    {
+      "id": "run-6",
+      "criterion": "AC-1",
+      "test": "test/spec-sync-gate.test.mjs::CASE-390 代码任务需求规格同步强门禁与显式豁免",
+      "command": "node '--test-name-pattern=^CASE-390 代码任务需求规格同步强门禁与显式豁免$' --test-reporter=./.tiller/local/verify-jepnUR/reporter.mjs --test-reporter-destination=.tiller/local/verify-jepnUR/report.jsonl test/spec-sync-gate.test.mjs",
+      "result": "passed",
+      "cases": [
+        "CASE-390"
+      ],
+      "exitCode": 0,
+      "commit": "aafa9b21b971ff74585096943d5bbd729eb3adee",
+      "at": "2026-11-29T14:24:01.439Z",
+      "tree": "36fd2e82898175b3ae79f2bd1e20d1464d83041ccba803d2fb92cd23d19a70eb",
+      "source": "executed",
+      "evidence": "verified",
+      "log": ".tiller/local/20261129-spec-sync-gate/logs/run-6.log",
+      "durationMs": 14520
+    },
+    {
+      "id": "run-7",
+      "criterion": "AC-2",
+      "test": "test/spec-sync-gate.test.mjs::CASE-391 模块专题规格须在模块主 requirements.md 挂链",
+      "command": "node '--test-name-pattern=^CASE-391 模块专题规格须在模块主 requirements\\.md 挂链$' --test-reporter=./.tiller/local/verify-m2EsNv/reporter.mjs --test-reporter-destination=.tiller/local/verify-m2EsNv/report.jsonl test/spec-sync-gate.test.mjs",
+      "result": "passed",
+      "cases": [
+        "CASE-391"
+      ],
+      "exitCode": 0,
+      "commit": "aafa9b21b971ff74585096943d5bbd729eb3adee",
+      "at": "2026-11-29T14:24:11.514Z",
+      "tree": "36fd2e82898175b3ae79f2bd1e20d1464d83041ccba803d2fb92cd23d19a70eb",
+      "source": "executed",
+      "evidence": "verified",
+      "log": ".tiller/local/20261129-spec-sync-gate/logs/run-7.log",
+      "durationMs": 9036
+    },
+    {
+      "id": "run-8",
+      "criterion": "AC-3",
+      "test": "test/spec-sync-gate.test.mjs::CASE-392 standard 代码任务模块主 design.md 同步强门禁与豁免失效",
+      "command": "node '--test-name-pattern=^CASE-392 standard 代码任务模块主 design\\.md 同步强门禁与豁免失效$' --test-reporter=./.tiller/local/verify-0LxwOG/reporter.mjs --test-reporter-destination=.tiller/local/verify-0LxwOG/report.jsonl test/spec-sync-gate.test.mjs",
+      "result": "passed",
+      "cases": [
+        "CASE-392"
+      ],
+      "exitCode": 0,
+      "commit": "aafa9b21b971ff74585096943d5bbd729eb3adee",
+      "at": "2026-11-29T14:24:26.828Z",
+      "tree": "36fd2e82898175b3ae79f2bd1e20d1464d83041ccba803d2fb92cd23d19a70eb",
+      "source": "executed",
+      "evidence": "verified",
+      "log": ".tiller/local/20261129-spec-sync-gate/logs/run-8.log",
+      "durationMs": 14393
+    },
+    {
+      "id": "run-9",
+      "criterion": "AC-4",
+      "test": "test/spec-sync-gate.test.mjs::CASE-393 规格同步豁免状态持久化、check 只读、安全校验与历史兼容",
+      "command": "node '--test-name-pattern=^CASE-393 规格同步豁免状态持久化、check 只读、安全校验与历史兼容$' --test-reporter=./.tiller/local/verify-8Tv7LX/reporter.mjs --test-reporter-destination=.tiller/local/verify-8Tv7LX/report.jsonl test/spec-sync-gate.test.mjs",
+      "result": "passed",
+      "cases": [
+        "CASE-393"
+      ],
+      "exitCode": 0,
+      "commit": "aafa9b21b971ff74585096943d5bbd729eb3adee",
+      "at": "2026-11-29T14:24:47.335Z",
+      "tree": "36fd2e82898175b3ae79f2bd1e20d1464d83041ccba803d2fb92cd23d19a70eb",
+      "source": "executed",
+      "evidence": "verified",
+      "log": ".tiller/local/20261129-spec-sync-gate/logs/run-9.log",
+      "durationMs": 19487
+    },
+    {
+      "id": "run-10",
+      "criterion": "AC-5",
+      "test": "test/spec-sync-gate.test.mjs::CASE-394 受管规则前置告知、专题挂链约定、必读预算与 0.5.0 契约",
+      "command": "node '--test-name-pattern=^CASE-394 受管规则前置告知、专题挂链约定、必读预算与 0\\.5\\.0 契约$' --test-reporter=./.tiller/local/verify-qwX5zO/reporter.mjs --test-reporter-destination=.tiller/local/verify-qwX5zO/report.jsonl test/spec-sync-gate.test.mjs",
+      "result": "passed",
+      "cases": [
+        "CASE-394"
+      ],
+      "exitCode": 0,
+      "commit": "aafa9b21b971ff74585096943d5bbd729eb3adee",
+      "at": "2026-11-29T14:24:50.159Z",
+      "tree": "36fd2e82898175b3ae79f2bd1e20d1464d83041ccba803d2fb92cd23d19a70eb",
+      "source": "executed",
+      "evidence": "verified",
+      "log": ".tiller/local/20261129-spec-sync-gate/logs/run-10.log",
+      "durationMs": 1765
+    }
+  ],
+  "review": null,
+  "closures": []
+}

@@ -313,7 +313,7 @@ test('CASE-260 check warns about delivery paths inside the business scope do lis
   const content = read(root, relative);
   const scope = `### 业务范围\n\n- 做：实现 \`src/flow.ts\` 与测试 \`test/flow-hardening.test.mjs\`。\n- 不做：修改范围外文件。\n- 假设与待确认：无。\n\n### 关键行为`;
   put(taskRecordRoot(root, id), relative, content.replace(/### 业务范围[\s\S]*?### 关键行为/u, scope));
-  success(cli(root, 'confirm', id, 'requirements'));
+  success(cli(root, 'confirm', id, 'requirements', '--no-spec-change', '--spec-reason', '交付路径告警夹具不改全局规格'));
 
   const checked = failure(cli(root, 'check', id));
   const warnings = checked.warnings.join('\n');

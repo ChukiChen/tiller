@@ -10,9 +10,10 @@ import { readTextIfExists, withProjectLock } from './files.js';
 import { resolveTaskCheckout } from './project-root.js';
 import { releaseChecklist } from './release.js';
 import {
-  codeType, designSubject, excludedPath, expectedSubject, inScope, markdownLines, markdownMeaningfulLines,
-  readTask, recordSafety, referencedSpecPaths, requirementsSubject, requiresDesign, retryStopMessage, retryStops,
-  specMountIssues, specOverflowMessage, subSectionBody, taskRecordPath, terminalStage,
+  codeType, designSubject, designSyncIssues, designSyncRequiredMessage, excludedPath, expectedSubject, inScope,
+  markdownLines, markdownMeaningfulLines, readTask, recordSafety, referencedSpecPaths, requirementsSubject,
+  requiresDesign, retryStopMessage, retryStops, specMountIssues, specOverflowMessage, specRequirementSyncIssue,
+  specSyncCodeType, specTopicLinkIssues, specTopicUnlinkedMessage, subSectionBody, taskRecordPath, terminalStage,
 } from './flow-doc.js';
 import {
   changedCasesSinceBase, changedFiles, createFlowGitSnapshot, fileChangedSinceCommit, matchesPreExisting,
@@ -108,7 +109,7 @@ function writebackWarning(task: FlowTask, changed: string[], library: CaseLibrar
 }
 
 function requirementBackedBySpecs(task: FlowTask): boolean {
-  return codeType(task.meta) && task.meta.requirementFile !== undefined
+  return task.meta.size === 'small' && codeType(task.meta) && task.meta.requirementFile !== undefined
     && task.meta.requirementFile.startsWith(STABLE_REQUIREMENT_PREFIX);
 }
 
@@ -618,6 +619,10 @@ export async function evaluateFlow(root: string, id: string, task: FlowTask, opt
   if (!historicalAccepted) {
     const specIssues = await specMountIssues(root, task);
     if (specIssues.length) issues.push(specOverflowMessage(specIssues, referencedSpecPaths(task)));
+    const topicIssues = await specTopicLinkIssues(root, task);
+    if (topicIssues.length) issues.push(specTopicUnlinkedMessage(topicIssues));
+    const reqSyncIssue = specRequirementSyncIssue(task);
+    if (reqSyncIssue) issues.push(reqSyncIssue);
   }
   issues.push(...await processHygieneIssues(root, id, task, historicalAccepted, snapshot));
   const library = await readCaseLibrary(root);
@@ -663,6 +668,11 @@ export async function evaluateFlow(root: string, id: string, task: FlowTask, opt
   const baseline = evaluateBaselineFail(task, currentTree, historicalAccepted);
   issues.push(...baseline.issues);
   const failureFirstValid = baseline.valid;
+  if (!historicalAccepted && specSyncCodeType(task.meta) && task.meta.size === 'standard') {
+    const designSync = await designSyncIssues(root, task, changed);
+    warnings.push(...designSync.warnings);
+    if (designSync.issues.length) issues.push(designSyncRequiredMessage(designSync.issues, designSync.targets));
+  }
   if (!historicalAccepted && changed !== null) {
     const specs = changed.filter(relative => relative === '.tiller/specs' || relative.startsWith('.tiller/specs/'));
     if ((branch === 'main' || branch === 'master') && specs.length) {

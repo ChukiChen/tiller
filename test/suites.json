@@ -37,6 +37,7 @@
     "init-baseline.test.mjs",
     "windows-fresh-hygiene.test.mjs",
     "task-state-stats.test.mjs",
-    "ai-efficiency-metrics.test.mjs"
+    "ai-efficiency-metrics.test.mjs",
+    "spec-sync-gate.test.mjs"
   ]
 }

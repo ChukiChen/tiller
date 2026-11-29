@@ -5,6 +5,8 @@
 ## 本次需求
 
 - 说明面向谁、要解决什么、本次范围、预期结果和已有依据。区分事实、假设、候选方案与已确认决定。
+- **全局事实核对与前置告知**：开工先核对 `.tiller/specs/` 与 `.tiller/cases/`。若涉及新增模块（`.tiller/specs/modules/<模块>/` 不存在）或新增/变更当前全局 specs 未覆盖的需求/设计/用例，必须在展示需求待确认前主动向用户提示拟新建或同步更新的全局 specs（模块 `requirements.md`、`design.md`、`decisions.md`）、`cases` 与 `context` 清单；确实不涉及全局规格变更时明示理由。
+- **代码任务规格同步与专题挂链门禁**：`feature`/`improvement`/`bugfix`/`migration` 任务在 `confirm requirements`/`check`/`accept` 须关联稳定 `.tiller/specs/...`（`start` 不阻断新建模块 worktree）或用 `--no-spec-change --spec-reason "<理由>"` 显式豁免；每个模块以 `requirements.md` 与 `design.md` 为核心主入口，新建模块专题规格 `.tiller/specs/modules/<模块>/<专题>.md` 必须在同模块主 `requirements.md` 补挂索引与摘要，否则阻断。
 - 验收条件只用普通 `AC-1`/`AC-2`…，由 `.tiller/specs/...` 文件路径区分模块；禁止给 AC 编号加模块前缀或另造其它编号，也禁止再用“对照”列表编号。每条条件应可观察、可验证，写清正常、异常和边界行为。
 - 大功能先写入 `.tiller/plans/`，把目标拆成有依赖的任务条目；小改动不必规划。
 - 需求确认后、实现前，把每条 `AC` 转为新增或修改的全局用例，先写清前置条件、步骤、输入、预期结果、类型、优先级和稳定 `.tiller/specs/...` 需求引用；用 `case add --criterion AC-n` 登记该需求文件的验收条件，再让测试名或紧邻注释引用 `CASE-NNN`。

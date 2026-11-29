@@ -143,7 +143,7 @@ test('CASE-193 CASE-270 requirements confirmation rejects blank or placeholder s
     '### 范围', '', '- 做：`src`', '',
     '### 验收条件', '', '- AC-1: Legacy scope confirms',
   ].join('\n')));
-  success(cli(root, 'confirm', legacy, 'requirements'));
+  success(cli(root, 'confirm', legacy, 'requirements', '--no-spec-change', '--spec-reason', '旧正文夹具不改全局规格'));
 });
 
 test('CASE-311 short goal start creates a confirmable structured requirement while requirement-file stays authoritative', async t => {
@@ -166,6 +166,7 @@ test('CASE-311 short goal start creates a confirmable structured requirement whi
   assert.equal(confirmed.by, 'Tiller Test');
 
   const fileId = '20261027-requirement-file-priority';
+  put(root, '.tiller/specs/modules/workflow/requirements.md', '# 工作流需求\n\n- [文件需求](short-goal-source.md)\n');
   put(root, '.tiller/specs/modules/workflow/short-goal-source.md', [
     '# 文件需求', '', '## 使用场景', '', '文件中的明确场景。', '',
     '## 目标', '', '文件中的明确目标。', '',
@@ -174,7 +175,7 @@ test('CASE-311 short goal start creates a confirmable structured requirement whi
     '## 异常与边界', '', '文件定义的边界。', '',
     '## 验收条件', '', '- AC-1: 文件验收条件生效',
   ].join('\n'));
-  git(root, 'add', '.tiller/specs/modules/workflow/short-goal-source.md');
+  git(root, 'add', '.tiller/specs/modules/workflow/requirements.md', '.tiller/specs/modules/workflow/short-goal-source.md');
   git(root, 'commit', '--quiet', '-m', 'docs(workflow): 短目标文件夹具');
   success(cli(root, 'start', fileId, '--title', '文件需求优先', '--requirement-file',
     '.tiller/specs/modules/workflow/short-goal-source.md', '--size', 'small', '--target', 'src'));
@@ -202,7 +203,7 @@ test('CASE-194 design template covers failure handling and verification entry wi
 
   completeDesign(root, id);
   put(taskRecordRoot(root, id), taskPath(id), read(taskRecordRoot(root, id), taskPath(id)).replace('### 取舍\n\n不新增并行入口，保持现有接口。', '### 取舍\n\n'));
-  const design = success(cli(root, 'confirm', id, 'design'));
+  const design = success(cli(root, 'confirm', id, 'design', '--no-design-sync', '--design-reason', '设计模板测试夹具不改模块设计'));
   assert.ok(design.warnings.some(item => item.includes('取舍')));
 
   put(taskRecordRoot(root, id), taskPath(id), read(taskRecordRoot(root, id), taskPath(id))

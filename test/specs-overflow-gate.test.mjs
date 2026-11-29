@@ -85,6 +85,7 @@ function replaceAcceptance(root, id, before, after) {
 async function project(t, acceptance) {
   const root = fixture(t);
   await initialize({ root });
+  put(root, '.tiller/specs/modules/workflow/requirements.md', '# 工作流需求\n\n- [稳定行为](stable-behavior.md)\n');
   put(root, specPath, stableSpec(acceptance));
   put(root, 'src/value.mjs', 'export const value = 1;\n');
   baseline(root);
@@ -223,7 +224,7 @@ test('CASE-339 a node adapter can call junit-maven and remain the CASE-linked ve
   const id = '20261028-adapter-verify';
   success(cli(root, 'start', id, '--title', '适配器验证', '--requirement', '通过 Node 入口执行 Maven。',
     '--criterion', 'AC-1=适配器真实转调', '--size', 'small', '--target', 'src', '--target', 'test'));
-  success(cli(root, 'confirm', id, 'requirements', '--by', 'Tiller Test'));
+  success(cli(root, 'confirm', id, 'requirements', '--by', 'Tiller Test', '--no-spec-change', '--spec-reason', '适配器测试夹具不改全局规格'));
   const added = success(cli(root, 'case', 'add', id, '--module', 'workflow', '--kind', 'interface',
     '--title', 'Node 转调 Maven', '--expected', '真实 Maven 结果被核实', '--criterion', 'AC-1', '--spec', specPath));
 

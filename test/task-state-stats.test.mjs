@@ -151,12 +151,12 @@ test('CASE-377 状态写操作只更新 state.json 且 check/resume 实时校验
   const statePath = `.tiller/task/${id}/state.json`;
 
   const docAfterReqEdit = read(wt, docPath);
-  success(cli(wt, 'confirm', id, 'requirements', '--by', 'Tester'));
+  success(cli(wt, 'confirm', id, 'requirements', '--by', 'Tester', '--no-spec-change', '--spec-reason', '状态分离夹具不改全局规格'));
   assert.equal(read(wt, docPath), docAfterReqEdit, 'confirm requirements must not modify task.md');
 
   fillDesign(root, id);
   const docAfterDesign = read(wt, docPath);
-  success(cli(wt, 'confirm', id, 'design', '--by', 'Tester'));
+  success(cli(wt, 'confirm', id, 'design', '--by', 'Tester', '--no-design-sync', '--design-reason', '状态分离夹具不改模块设计'));
   assert.equal(read(wt, docPath), docAfterDesign, 'confirm design must not modify task.md');
 
   put(wt, 'src/app.mjs', 'export const ok = 2;\n');
@@ -274,9 +274,9 @@ test('CASE-378 11 种任务类型按各自必需环节执行门禁与验收', t 
     success(cli(root, 'start', id, '--title', 'Schema migration', '--requirement', 'Migrate storage schema.',
       '--criterion', 'AC-1=行为稳定', '--type', 'migration', '--size', 'standard', '--target', 'src', '--target', 'test'));
     const wt = taskRecordRoot(root, id);
-    success(cli(wt, 'confirm', id, 'requirements', '--by', 'Owner'));
+    success(cli(wt, 'confirm', id, 'requirements', '--by', 'Owner', '--no-spec-change', '--spec-reason', '迁移测试夹具不改全局规格'));
     fillDesign(root, id);
-    success(cli(wt, 'confirm', id, 'design', '--by', 'Owner'));
+    success(cli(wt, 'confirm', id, 'design', '--by', 'Owner', '--no-design-sync', '--design-reason', '迁移测试夹具不改模块设计'));
     success(cli(wt, 'verify', id, '--criterion', 'AC-1', '--test', 'test/app.test.mjs::CASE-001 app works'));
     const beforeReview = failure(cli(wt, 'check', id));
     assert.ok(beforeReview.issues.some(item => item.includes('缺少独立评审')), beforeReview.issues.join('\n'));
@@ -291,7 +291,7 @@ test('CASE-378 11 种任务类型按各自必需环节执行门禁与验收', t 
     success(cli(root, 'start', id, '--title', 'Fix bug', '--requirement', 'Fix broken check.',
       '--criterion', 'AC-1=行为稳定', '--type', 'bugfix', '--size', 'small', '--target', 'src', '--target', 'test'));
     const wt = taskRecordRoot(root, id);
-    success(cli(wt, 'confirm', id, 'requirements', '--by', 'Owner'));
+    success(cli(wt, 'confirm', id, 'requirements', '--by', 'Owner', '--no-spec-change', '--spec-reason', '缺陷测试夹具不改全局规格'));
     put(wt, 'test/bug.test.mjs', [
       "import assert from 'node:assert/strict';",
       "import test from 'node:test';",
@@ -346,10 +346,10 @@ test('CASE-380 resume 与 stats 消费 state.json、跳过旧目录并支持多�
   success(cli(root, 'start', featId, '--title', 'Stats feature', '--requirement', 'Add feature.',
     '--criterion', 'AC-1=行为稳定', '--type', 'feature', '--size', 'standard', '--target', 'src', '--target', 'test'));
   const featWt = taskRecordRoot(root, featId);
-  success(cli(featWt, 'confirm', featId, 'requirements', '--by', 'Owner'));
+  success(cli(featWt, 'confirm', featId, 'requirements', '--by', 'Owner', '--no-spec-change', '--spec-reason', '统计测试夹具不改全局规格'));
   // Trigger rework on requirements to verify firstPassRate & avgAttempts.
   put(featWt, `.tiller/task/${featId}/task.md`, read(featWt, `.tiller/task/${featId}/task.md`).replace('Add feature.', 'Add refined feature.'));
-  success(cli(featWt, 'confirm', featId, 'requirements', '--by', 'Owner'));
+  success(cli(featWt, 'confirm', featId, 'requirements', '--by', 'Owner', '--no-spec-change', '--spec-reason', '统计测试夹具不改全局规格'));
 
   // Adjust doc task createdAt to test --since / --until date range filtering.
   const docStatePath = `.tiller/task/${docId}/state.json`;

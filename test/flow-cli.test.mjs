@@ -342,7 +342,7 @@ test('CASE-063 requirement and design confirmations use independent digests', as
   success(confirmTask(root, id, 'requirements', '--by', 'Requirements Owner'));
   completeDesign(root, id);
   editTask(root, id, content => content.replace('### 取舍\n\n不新增并行入口，保持现有接口。', '### 取舍\n\n'));
-  const design = success(cli(root, 'confirm', id, 'design', '--by', 'Design Owner'));
+  const design = success(cli(root, 'confirm', id, 'design', '--by', 'Design Owner', '--no-design-sync', '--design-reason', '独立摘要测试夹具不改模块设计'));
   assert.equal(design.by, 'Design Owner');
   assert.ok(design.warnings.some(warning => warning.includes('取舍')));
 
