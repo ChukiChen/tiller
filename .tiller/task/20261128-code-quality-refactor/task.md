@@ -91,13 +91,73 @@
 | --- | --- | --- | --- | --- |
 | 需求 | ChukiChen | 2026-11-28T14:06:14.736Z | 579d969f632b | 确认 需求与设计 |
 | 设计 | ChukiChen | 2026-11-28T14:06:15.977Z | ceb11792c7c4 | 确认 需求与设计 |
+| 交付验收 | ChukiChen | 2026-11-29T01:15:57.745Z | e5abf22801c8 | 确认 |
 
 <!-- tiller-confirm:v1 {"gate":"requirements","object":"需求正文（目标、范围与验收条件）","subject":"3bb0e755ee4cb9934c06ad9a19e3c2b90d1d4532ee8468a217f896db42c8f27f","commit":"579d969f632b27400c8f9c291d747ffd17f18bef","by":"ChukiChen","quote":"确认 需求与设计","at":"2026-11-28T14:06:14.736Z"} -->
 <!-- tiller-confirm:v1 {"gate":"design","object":"设计正文","subject":"cb6335c178e9d4982e4c9627170e01c23bde09d634a1f9af760229f3f06f1516","commit":"ceb11792c7c420f03e746f8a73b7db8c661e25c9","by":"ChukiChen","quote":"确认 需求与设计","at":"2026-11-28T14:06:15.977Z"} -->
+<!-- tiller-confirm:v1 {"gate":"acceptance","object":"当前交付（需求、设计、验证与提交）","subject":"1a7e6d6519890d0ce8d246c6b428e7f58aa7ced98b87aa03565138e9674e2f8c","commit":"e5abf22801c83c1e5122e6832b2cd3bc9c9bbadc","by":"ChukiChen","quote":"确认","at":"2026-11-29T01:15:57.745Z"} -->
 
 ## 验证
 
-尚无验证。
+### run-1
+<!-- tiller-verify:v1 {"command":"node '\u002d\u002dtest-name-pattern=^CASE-363 Windows 下任务发现、resume 与 doctor 使用 POSIX 相对路径$' \u002d\u002dtest-reporter=./.tiller/local/verify-zp7Lyx/reporter.mjs \u002d\u002dtest-reporter-destination=.tiller/local/verify-zp7Lyx/report.jsonl test/code-quality-refactor.test.mjs","exitCode":0,"tree":"7680f91156ebc0dd7e3f61e2e4c6bc97de27a48c664dffa07ca4ace94e6099c6","commit":"e5abf22801c83c1e5122e6832b2cd3bc9c9bbadc"} -->
+- 条件：AC-1
+- 测试：test/code-quality-refactor.test.mjs::CASE-363 Windows 下任务发现、resume 与 doctor 使用 POSIX 相对路径
+- 用例：CASE-363
+- 结果：passed
+- 来源：executed
+- 核实：已核实
+- 日志：.tiller/local/20261128-code-quality-refactor/logs/run-1.log
+- 提交：e5abf22801c8
+- 时间：2026-11-28T14:51:10.510Z
+
+### run-2
+<!-- tiller-verify:v1 {"command":"node '\u002d\u002dtest-name-pattern=^CASE-364 平台 API 请求具备默认超时且 User-Agent 与版本常量同源$' \u002d\u002dtest-reporter=./.tiller/local/verify-qZ7iWU/reporter.mjs \u002d\u002dtest-reporter-destination=.tiller/local/verify-qZ7iWU/report.jsonl test/code-quality-refactor.test.mjs","exitCode":0,"tree":"7680f91156ebc0dd7e3f61e2e4c6bc97de27a48c664dffa07ca4ace94e6099c6","commit":"e5abf22801c83c1e5122e6832b2cd3bc9c9bbadc"} -->
+- 条件：AC-2
+- 测试：test/code-quality-refactor.test.mjs::CASE-364 平台 API 请求具备默认超时且 User-Agent 与版本常量同源
+- 用例：CASE-364
+- 结果：passed
+- 来源：executed
+- 核实：已核实
+- 日志：.tiller/local/20261128-code-quality-refactor/logs/run-2.log
+- 提交：e5abf22801c8
+- 时间：2026-11-28T14:51:27.674Z
+
+### run-3
+<!-- tiller-verify:v1 {"command":"node '\u002d\u002dtest-name-pattern=^CASE-365 各模块复用公共 git 与 errors 工具且无重复局部实现$' \u002d\u002dtest-reporter=./.tiller/local/verify-zeslh0/reporter.mjs \u002d\u002dtest-reporter-destination=.tiller/local/verify-zeslh0/report.jsonl test/code-quality-refactor.test.mjs","exitCode":0,"tree":"7680f91156ebc0dd7e3f61e2e4c6bc97de27a48c664dffa07ca4ace94e6099c6","commit":"e5abf22801c83c1e5122e6832b2cd3bc9c9bbadc"} -->
+- 条件：AC-3
+- 测试：test/code-quality-refactor.test.mjs::CASE-365 各模块复用公共 git 与 errors 工具且无重复局部实现
+- 用例：CASE-365
+- 结果：passed
+- 来源：executed
+- 核实：已核实
+- 日志：.tiller/local/20261128-code-quality-refactor/logs/run-3.log
+- 提交：e5abf22801c8
+- 时间：2026-11-28T14:51:34.696Z
+
+### run-4
+<!-- tiller-verify:v1 {"command":"node '\u002d\u002dtest-name-pattern=^CASE-366 flow\\.ts 拆分后保持全部导出 API 兼容且单文件显著瘦身$' \u002d\u002dtest-reporter=./.tiller/local/verify-lkkGo6/reporter.mjs \u002d\u002dtest-reporter-destination=.tiller/local/verify-lkkGo6/report.jsonl test/code-quality-refactor.test.mjs","exitCode":0,"tree":"7680f91156ebc0dd7e3f61e2e4c6bc97de27a48c664dffa07ca4ace94e6099c6","commit":"e5abf22801c83c1e5122e6832b2cd3bc9c9bbadc"} -->
+- 条件：AC-4
+- 测试：test/code-quality-refactor.test.mjs::CASE-366 flow.ts 拆分后保持全部导出 API 兼容且单文件显著瘦身
+- 用例：CASE-366
+- 结果：passed
+- 来源：executed
+- 核实：已核实
+- 日志：.tiller/local/20261128-code-quality-refactor/logs/run-4.log
+- 提交：e5abf22801c8
+- 时间：2026-11-28T14:51:41.894Z
+
+### run-5
+<!-- tiller-verify:v1 {"command":"node '\u002d\u002dtest-name-pattern=^CASE-367 代码质量优化全量校验与测试契约同步通过$' \u002d\u002dtest-reporter=./.tiller/local/verify-ml498x/reporter.mjs \u002d\u002dtest-reporter-destination=.tiller/local/verify-ml498x/report.jsonl test/code-quality-refactor.test.mjs","exitCode":0,"tree":"7680f91156ebc0dd7e3f61e2e4c6bc97de27a48c664dffa07ca4ace94e6099c6","commit":"e5abf22801c83c1e5122e6832b2cd3bc9c9bbadc"} -->
+- 条件：AC-5
+- 测试：test/code-quality-refactor.test.mjs::CASE-367 代码质量优化全量校验与测试契约同步通过
+- 用例：CASE-367
+- 结果：passed
+- 来源：executed
+- 核实：已核实
+- 日志：.tiller/local/20261128-code-quality-refactor/logs/run-5.log
+- 提交：e5abf22801c8
+- 时间：2026-11-28T14:51:48.916Z
 
 ## 自检
 
