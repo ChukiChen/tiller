@@ -2853,3 +2853,78 @@ task.md 无 HTML 注释且不含确认/验证/评审段；state.json 为格式�
 ### 预期结果
 
 必读文档满足字符预算、受管摘要一致、版本保持 0.5.0 且全量测试通过
+
+## CASE-381 workspace start 仅在管理仓 worktree 创建任务记录且不污染业务仓
+
+- 类型：behavior
+- 优先级：high
+- 模块：workflow
+- 关联 AC：AC-1
+- 需求：`.tiller/specs/modules/workflow/workspace-single-task-record.md`
+
+### 前置条件
+
+- 已初始化含多个业务仓的 workspace 工程且各仓均有初始提交
+
+### 步骤
+
+1. 在 workspace 工程执行 tiller start 创建任务
+2. 检查 management 与各业务仓 worktree 内的 .tiller/task/<id>/ 目录及 git status
+
+### 输入
+
+- 按用例描述准备正常输入及必要的边界输入。
+
+### 预期结果
+
+仅 management worktree 存在 task.md 与 state.json，所有业务仓 worktree 不含 .tiller/task/<id>/ 且 git status 干净
+
+## CASE-382 workspace 状态写操作仅刷新管理仓 worktree 不向业务仓同步 state.json
+
+- 类型：behavior
+- 优先级：high
+- 模块：workflow
+- 关联 AC：AC-2
+- 需求：`.tiller/specs/modules/workflow/workspace-single-task-record.md`
+
+### 前置条件
+
+- 已在 workspace 工程完成 start，且管理仓与业务仓 worktree 已就绪
+
+### 步骤
+
+1. 执行 confirm 等状态写入，并在业务仓预置残留 state.json 检验是否被改写
+2. 核对管理仓与业务仓 worktree 中 state.json 状态
+
+### 输入
+
+- 按用例描述准备正常输入及必要的边界输入。
+
+### 预期结果
+
+confirm/verify/accept 等状态更新只更新 management worktree 的 state.json，即使业务仓存在同名残留文件也不会被改写或同步
+
+## CASE-383 workspace 业务仓 worktree 目录内执行命令稳定解析回管理仓 worktree
+
+- 类型：behavior
+- 优先级：high
+- 模块：workflow
+- 关联 AC：AC-3
+- 需求：`.tiller/specs/modules/workflow/workspace-single-task-record.md`
+
+### 前置条件
+
+- 已初始化 workspace 工程并启动任务，管理仓与业务仓 worktree 均存在
+
+### 步骤
+
+1. 在业务仓 worktree（含存在残留任务目录与缺失 worktrees.json 场景）调用 resolveTaskCheckout 与任务命令
+2. 验证返回的 taskRoot 为 management worktree 且命令正常执行
+
+### 输入
+
+- 按用例描述准备正常输入及必要的边界输入。
+
+### 预期结果
+
+从业务仓 worktree 及其子目录执行 resolveTaskCheckout 与任务命令均解析到 management worktree，即使业务仓存在残留任务目录或缺少 worktrees.json 也不误判

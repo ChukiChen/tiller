@@ -2,7 +2,7 @@ import { access, lstat, readFile, realpath } from 'node:fs/promises';
 import path from 'node:path';
 import { runGit } from './git.js';
 import { validateTaskId } from './task-id.js';
-import { taskWorktreePaths } from './task-worktrees.js';
+import { taskManagementWorktreePath, taskWorktreePaths } from './task-worktrees.js';
 
 async function exists(target: string): Promise<boolean> {
   try {
@@ -55,11 +55,14 @@ async function relatedTaskWorktree(input: string, primary: string, id: string): 
     const candidate = await resolvedPath(start);
     const matching = resolvedWorktrees.filter(worktree => isWithin(candidate, worktree));
     if (matching.length) {
-      for (const worktree of matching) if (await hasTaskRecord(worktree, id)) return worktree;
+      for (const worktree of matching) {
+        if (await exists(path.join(worktree, '.tiller/project.json')) && await hasTaskRecord(worktree, id)) return worktree;
+      }
       for (const worktree of matching) if (await exists(path.join(worktree, '.tiller/project.json'))) return worktree;
       for (const worktree of resolvedWorktrees) {
         if (await exists(path.join(worktree, '.tiller/project.json'))) return worktree;
       }
+      for (const worktree of matching) if (await hasTaskRecord(worktree, id)) return worktree;
       return matching[0]!;
     }
     for (const container of taskWorktreeContainers(primary, id)) {
@@ -69,7 +72,7 @@ async function relatedTaskWorktree(input: string, primary: string, id: string): 
       for (const worktree of resolvedWorktrees) {
         if (isWithin(worktree, resolvedContainer) && await exists(path.join(worktree, '.tiller/project.json'))) return worktree;
       }
-      const management = path.join(candidate, 'management');
+      const management = path.join(resolvedContainer, 'management');
       if (await exists(path.join(management, '.tiller/project.json'))) return resolvedPath(management);
       return candidate;
     }
@@ -159,9 +162,10 @@ export async function resolveTaskCheckout(input: string, id: string): Promise<Ta
     return { primary, taskRoot: await resolvedPath(candidate) };
   }
   if (await hasTaskRecord(primary, id)) return { primary, taskRoot: primary };
-  // start writes records only into the task worktree; resolve from primary via sidecar paths.
-  for (const worktree of await taskWorktreePaths(primary, id)) {
-    if (await hasTaskRecord(worktree, id)) return { primary, taskRoot: await resolvedPath(worktree) };
+  // start writes records only into the management task worktree; resolve from primary via sidecar.
+  const management = await taskManagementWorktreePath(primary, id);
+  if (management && await hasTaskRecord(management, id)) {
+    return { primary, taskRoot: await resolvedPath(management) };
   }
   return { primary, taskRoot: primary };
 }

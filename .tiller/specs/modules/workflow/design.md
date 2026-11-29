@@ -81,7 +81,7 @@
 
 `cleanupTaskWorktrees` 在拆树前探测主检出 `.tiller/local/<id>/logs` 与每个现存任务检出内的同编号日志目录。拆除与整棵本机目录删除完成后，若探测到过日志且这些路径均已不存在，则 `logsRemoved=true`；没有探测到日志或仍有日志残留时保持 false。字段语义是“清理后日志已不存在”，不要求主检出日志目录被单独作为一步删除。
 
-`project-root.ts` 的 `resolveTaskCheckout(input, id)` 是任务根、`--path` 与 cwd 的唯一解析入口。它先由 `resolveProjectRoot` 找主仓，再识别输入是否落在当前 `.tiller/local/<id>/worktrees/` 容器或清单登记的任务检出；命中时以该检出的管理根为 `taskRoot`，即使主仓也有同名 `task.md`。`case add`、`confirm`、`verify`、`check`、`accept`、`review`、`release`、`reopen`、`resume <id>`、`attach` 与 `pr` 读任务侧均使用该入口，不再各自 `path.resolve(rootInput)` 猜任务根。任务 worktree 缺少记录时仍返回该任务根，由 `readTask` 报 `TASK_NOT_FOUND`；显式 `--path primary` 才读取主仓副本。任务记录写入只更新当前检出及其它已存在的任务 worktree，不在 `taskRoot` 非 primary 时写回 primary；start 首次写入目标是管理/sole 任务 worktree，再按需同步到兄弟 worktree，不在 primary 留种子。`confirm`/`accept` 写入确认后自动提交本任务 `.tiller/task/<id>/`。
+`project-root.ts` 的 `resolveTaskCheckout(input, id)` 是任务根、`--path` 与 cwd 的唯一解析入口。它先由 `resolveProjectRoot` 找主仓，再识别输入是否落在当前 `.tiller/local/<id>/worktrees/` 容器或清单登记的任务检出；命中时优先按包含 `.tiller/project.json` 的统一管理仓 worktree 作为 `taskRoot`，即使主仓也有同名 `task.md` 或业务仓存在残留任务目录也不误判；清单缺失时从 `worktrees/` 容器及其业务仓子路径回退定位 `worktrees/management`。`case add`、`confirm`、`verify`、`check`、`accept`、`review`、`release`、`reopen`、`resume <id>`、`attach` 与 `pr` 读任务侧均使用该入口，不再各自 `path.resolve(rootInput)` 猜任务根。任务 worktree 缺少记录时仍返回该管理仓任务根，由 `readTask` 报 `TASK_NOT_FOUND`；显式 `--path primary` 才读取主仓副本。`writeTaskState` 仅刷新当前检出、管理仓 worktree 及已存在副本的 primary，不在 `taskRoot` 非 primary 时写回 primary，也不向业务仓 worktree 同步；`start` 只向统一管理仓 worktree 写入 `task.md` 与 `state.json`，不在 primary 留种子也不复制到业务仓。`confirm`/`accept` 写入确认后自动提交本任务 `.tiller/task/<id>/`。
 
 ## 11. 初始化基线门禁
 
@@ -95,7 +95,7 @@
 
 ## 13. 狗粮路径卫生
 
-`startFlow` 在 applyChanges 写主树任务记录后调用 `syncTaskRecordsToWorktrees`，递归同步 `.tiller/task/<id>/`，拒绝符号链接；同步失败先拆本次 worktree，再删除主树本次任务目录并保留原始错误。`writeTask` 只在其他检出原本已有该记录时传播更新，避免为旧“仅 worktree 记录”场景重新制造主树副本。
+`startFlow` 在 `applyChanges` 将 `.tiller/task/<id>/task.md` 与 `state.json` 写入管理仓 worktree（`managementWorktreePath`），写入或镜像脏改动失败时先拆本次 worktree，再 best-effort 清理任务目录并保留原始错误。`writeTaskState` 通过 `taskManagementWorktreePath` 仅向管理仓 worktree（及已存在副本的 primary）传播状态更新，绝不向业务仓 worktree 写入，避免污染业务仓或为“仅 worktree 记录”场景制造主树副本。
 
 `init-baseline.ts` 提供 `proveInitBaselineMerged`，统一 expected head、local marker、祖先与平台已合入 PR/MR 的证明；start、doctor、status 与 close init-id 共用，close 在任何清理前先经该证明。init 基线成功写入 worktree 并提交后，`createInitBaseline` 对本次 changes 中除 `.tiller/project.json` 外、主树仍未跟踪且字节匹配 after 的受管路径精确删除，不用 `git clean`；内容被用户改写或已跟踪时保留。`skeletonChanges` 在 `src/`、`test/` 已存在且为空时向同一事务追加对应 `.gitkeep`，文件事务仅额外放行这两个固定目录标记。
 

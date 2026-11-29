@@ -304,3 +304,8 @@
 - 不兼容旧注释格式：`readTask` 遇到仅有旧 `task.md` 缺 `state.json` 的任务返回 `LEGACY_TASK_UNSUPPORTED`；列表扫描（`resume`/`stats`/`doctor`/`plan status`）以 `state.json` 为准，静默跳过历史无 `state.json` 目录。`confirm`/`verify`/`review`/`accept`/`reopen`/`plan attach` 仅更新 `state.json`，绝不改写 `task.md`。
 - 11 种任务类型 × `small`/`standard` 规模通过 `src/flow-stages.ts` 的唯一静态声明式配置表在 `start` 时实例化冻结 7 个标准环节原语（`requirements`/`design`/`cases`/`baseline-fail`/`verify`/`review`/`acceptance`）；不恢复重型阶段引擎或增加阶段切换命令与默认人工节点。6 类非代码任务按各自必需环节流转，不再硬绑定单元测试；`bugfix` 显式追踪 `baseline-fail`；`migration(standard)` 要求 `review` 通过。`check`/`resume` 仍实时核验正文与代码树摘要，绝不盲信静态 `passed`。
 - 新增只读命令 `tiller stats` 汇总 `state.json` 任务分布与环节健康度（`firstPassRate`/`avgAttempts`），支持 `--type`/`--size`/`--stage`/`--since`/`--until`/`--json`；AI 执行耗时统计本期不做，留待后续独立扩展。版本保持 `0.5.0`。
+
+## 2026-11-29 workspace 模式任务记录仅落统一管理仓 worktree
+
+- 决定：`workspace` 多仓库模式下，任务记录（`.tiller/task/<id>/task.md` 与 `state.json`）仅在统一管理仓 worktree（`management`）创建与维护；`start` 移除向业务仓 worktree 复制任务目录的 `syncTaskRecordsToWorktrees`，`writeTaskState` 仅刷新管理仓 worktree 及已存在副本的 primary，绝不写入业务仓 worktree。
+- `resolveTaskCheckout` 在命中任务 worktree 或 `worktrees/` 容器子路径时，优先定位含 `.tiller/project.json` 的管理仓 worktree（即使业务仓存在残留 `.tiller/task/<id>/` 或缺失 `worktrees.json`），避免将业务仓误判为任务根。`worktrees.json` 继续登记全部仓库 worktree 路径以支撑隔离开发与 `close` 统一拆树。

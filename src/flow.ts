@@ -16,7 +16,7 @@ import { releaseChecklist } from './release.js';
 import { taskIdWarnings, validateTaskId } from './task-id.js';
 import {
   cleanupTaskWorktrees, createTaskWorktrees, finalizeTaskCleanup, managementWorktreePath, rollbackTaskWorktrees,
-  syncTaskRecordsToWorktrees, taskBranchName, writeTaskWorktreeState,
+  taskBranchName, writeTaskWorktreeState,
 } from './task-worktrees.js';
 import { evaluateFlow, evaluateTaskStages, latestAcceptance, taskStageForTask } from './flow-check.js';
 import {
@@ -201,7 +201,6 @@ export async function startFlow(rootInput: string, idInput: string, input: FlowS
         { path: stateRelative, before: null, after: stateContent },
       ]);
       await mirrorPrimaryDirtyIntoWorktree(root, recordRoot, idInput, initialDirty);
-      await syncTaskRecordsToWorktrees(root, worktrees);
     } catch (error) {
       await rollbackTaskWorktrees(root, worktrees);
       try { await rm(await assertSafePath(root, `${TASK_DIRECTORY}/${idInput}`), { recursive: true, force: true }); }
