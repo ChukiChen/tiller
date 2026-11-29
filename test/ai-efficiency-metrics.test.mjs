@@ -2,16 +2,19 @@ import assert from 'node:assert/strict';
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import {
   cli, failure, initializedFixture, put, read, success, taskRecordRoot,
 } from './helpers.mjs';
 import {
-  DEFAULT_DAY_HOURS, DEFAULT_IDLE_GAP_MS, computeTaskEffort, computeTaskTiming, parseComplexityInput,
+  DEFAULT_DAY_HOURS, DEFAULT_IDLE_GAP_MS, computeTaskEffort, computeTaskTiming, inspectFlow, parseComplexityInput,
   parseEstimateInput,
 } from '../dist/flow.js';
 import { recordSafety } from '../dist/flow-doc.js';
-import { parseMetadata } from '../dist/core.js';
+import { managedDigest, parseMetadata } from '../dist/core.js';
+
+const repository = fileURLToPath(new URL('../', import.meta.url));
 
 function git(root, ...args) {
   const result = spawnSync('git', ['-c', 'user.name=Tiller Test', '-c', 'user.email=tiller@example.invalid', ...args], {
@@ -492,4 +495,82 @@ test('CASE-387 tiller stats 汇总耗时、人工基线、节省工时与执行�
   assert.equal(onlyLegacy.timing.avgActiveMs, null);
   assert.equal(onlyLegacy.effort.estimatedTasks, 0);
   assert.equal(onlyLegacy.efficiency.speedup, null);
+});
+
+test('CASE-388 check 与 inspectFlow 回显 timing 与 effort 且保持只读与历史兼容', async t => {
+  const root = setupRepo(t);
+  const head = git(root, 'rev-parse', 'HEAD');
+
+  // 1. New task: check & inspectFlow echo timing and effort while staying strictly read-only.
+  const id = '20261129-check-echo';
+  success(cli(root, 'start', id, '--title', '自检回显', '--requirement', '回显 timing 和 effort',
+    '--criterion', 'AC-1=行为稳定', '--type', 'feature', '--size', 'small'));
+  const wt = taskRecordRoot(root, id);
+  success(cli(wt, 'confirm', id, 'requirements', '--by', 'Alice'));
+  success(cli(wt, 'verify', id, '--criterion', 'AC-1', '--case', 'CASE-001'));
+
+  const statePath = join(wt, `.tiller/task/${id}/state.json`);
+  const activityPath = join(root, `.tiller/local/${id}/activity.jsonl`);
+  const beforeState = readFileSync(statePath, 'utf8');
+  const beforeActivity = readFileSync(activityPath, 'utf8');
+  const parsedState = JSON.parse(beforeState);
+
+  const checked = success(cli(wt, 'check', id));
+  assert.equal(checked.ready, true);
+  assert.deepEqual(checked.timing, parsedState.timing);
+  assert.deepEqual(checked.effort, parsedState.effort);
+  assert.equal(readFileSync(statePath, 'utf8'), beforeState);
+  assert.equal(readFileSync(activityPath, 'utf8'), beforeActivity);
+
+  const inspected = await inspectFlow(wt, id);
+  assert.deepEqual(inspected.timing, parsedState.timing);
+  assert.deepEqual(inspected.effort, parsedState.effort);
+
+  // 2. Historical version: 2 task without timing/effort: check omits them cleanly.
+  const legacyId = '20261129-check-legacy';
+  put(root, `.tiller/task/${legacyId}/task.md`, '# 历史检查\n\n## 需求\n\n### 使用场景\n\n- 兼容历史。\n\n### 目标\n\n保持兼容。\n\n### 业务范围\n\n- 做：保持兼容。\n- 不做：改旧文件。\n\n### 关键行为\n\n- AC-1：行为稳定\n\n### 异常与边界\n\n- 省略缺失字段。\n\n### 验收条件\n\n- AC-1: 行为稳定\n');
+  put(root, `.tiller/task/${legacyId}/state.json`, `${JSON.stringify({
+    version: 2, id: legacyId, title: '历史检查', type: 'documentation', size: 'small',
+    stage: '已开始', stageReason: '任务已建立，等待需求确认。',
+    createdAt: '2026-11-28T08:00:00.000Z', updatedAt: '2026-11-28T08:00:00.000Z',
+    base: head, scope: ['.'], format: 'structured',
+    stages: [
+      { id: 'requirements', name: '需求确认', required: true, status: 'pending', attempts: 0, summary: '待确认需求' },
+      { id: 'review', name: '独立评审', required: false, status: 'skipped', attempts: 0, summary: '按需执行' },
+      { id: 'acceptance', name: '交付验收', required: true, status: 'pending', attempts: 0, summary: '待交付验收' },
+    ],
+    confirmations: [], verifications: [], review: null, closures: [],
+  }, null, 2)}\n`);
+  const legacyChecked = await inspectFlow(root, legacyId);
+  assert.equal(Object.hasOwn(legacyChecked, 'timing'), false);
+  assert.equal(Object.hasOwn(legacyChecked, 'effort'), false);
+});
+
+test('CASE-389 交付规则与入口指引明确验收顺带汇报 timing 与 effort 且不超字符预算', () => {
+  const distDelivery = read(repository, 'resources/rules/activities/delivery.md');
+  const localDelivery = read(repository, '.tiller/rules/activities/delivery.md');
+  const distEntry = read(repository, 'resources/entry.md');
+  const localAgents = read(repository, 'AGENTS.md');
+
+  assert.equal(localDelivery.replace(/\r\n/gu, '\n'), distDelivery.replace(/\r\n/gu, '\n'));
+  assert.ok(localAgents.replace(/\r\n/gu, '\n').includes(distEntry.replace(/\r\n/gu, '\n').trim()));
+
+  for (const content of [distDelivery, distEntry]) {
+    assert.match(content, /timing/u);
+    assert.match(content, /effort/u);
+    assert.match(content, /--estimate/u);
+    assert.match(content, /--complexity/u);
+  }
+  assert.match(distDelivery, /不新增额外人工门禁/u);
+
+  const meta = parseMetadata(read(repository, '.tiller/project.json'));
+  assert.equal(meta.managedFiles['AGENTS.md'], managedDigest('AGENTS.md', localAgents));
+  assert.equal(
+    meta.managedFiles['.tiller/rules/activities/delivery.md'],
+    managedDigest('.tiller/rules/activities/delivery.md', localDelivery),
+  );
+
+  const required = ['resources/entry.md', 'resources/usage.md', 'resources/rules/index.md', 'resources/rules/core.md'];
+  const totalChars = required.reduce((sum, relative) => sum + read(repository, relative).length, 0);
+  assert.ok(totalChars <= 8000, `required managed docs should stay <= 8000 chars, got ${totalChars}`);
 });

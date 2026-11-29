@@ -756,7 +756,10 @@ export async function evaluateFlow(root: string, id: string, task: FlowTask, opt
     },
     changedOutsideScope,
     cases: { count: library.cases.length, matched, modules: library.modules, scenarios: library.scenarios, uncovered: library.uncovered },
-    review: { reviewed: task.review !== null, openBlockers }, release, selfCheck,
+    review: { reviewed: task.review !== null, openBlockers },
+    ...(task.timing ? { timing: task.timing } : {}),
+    ...(task.effort ? { effort: task.effort } : {}),
+    release, selfCheck,
   };
 }
 

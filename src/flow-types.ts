@@ -212,6 +212,8 @@ export interface FlowCheck {
   changedOutsideScope: string[];
   cases: { count: number; matched: number; modules: CaseLibrary['modules']; scenarios: CaseLibrary['scenarios']; uncovered: string[] };
   review: { reviewed: boolean; openBlockers: string[] };
+  timing?: TaskTiming;
+  effort?: TaskEffort;
   release: ReleaseChecklist;
   selfCheck: string;
 }
