@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
+import { inspectFlow } from '../dist/flow.js';
 import {
   cli, commitFixtures, completeDesign, completeRequirement, failure, fixture, initializeSettled,
   put, read, success, taskRecordRoot,
@@ -301,8 +302,8 @@ test('CASE-393 规格同步豁免状态持久化、check 只读、安全校验�
   success(cli(root, 'accept', histId, '--by', 'Tiller Test'));
 
   // Real historical accepted version 2 task in repository (without specSync) remains valid and is not retroactively blocked
-  const repoHistoricalCheck = success(cli(repository, 'check', '20261129-acceptance-effort-prompt'));
-  assert.equal(repoHistoricalCheck.ready, true);
+  const repoHistoricalCheck = await inspectFlow(repository, '20261129-acceptance-effort-prompt');
+  assert.equal(repoHistoricalCheck.ready, true, repoHistoricalCheck.issues.join('\n'));
   assert.ok(!repoHistoricalCheck.issues.some(item => item.includes('SPEC_SYNC_REQUIRED') || item.includes('缺少全局需求规格')));
 
   // Newly accepted task with specSync also passes check cleanly
