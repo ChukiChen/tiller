@@ -1,4 +1,4 @@
-import { access, realpath } from 'node:fs/promises';
+import { access, lstat, readFile, realpath } from 'node:fs/promises';
 import path from 'node:path';
 import { runGit } from './git.js';
 import { validateTaskId } from './task-id.js';
@@ -84,20 +84,57 @@ function worktreeRoots(output: string | null): string[] {
     .filter(Boolean);
 }
 
+function isOutsideLocal(target: string): boolean {
+  return !target.split(path.sep).join('/').includes('/.tiller/local/');
+}
+
+async function resolvePrimaryFromGitEntry(candidate: string): Promise<string | null> {
+  const dotGit = path.join(candidate, '.git');
+  let stat;
+  try { stat = await lstat(dotGit); }
+  catch { return null; }
+
+  if (stat.isDirectory()) {
+    if (isOutsideLocal(candidate) && await exists(path.join(candidate, '.tiller/project.json'))) {
+      return resolvedPath(candidate);
+    }
+    return null;
+  }
+
+  if (stat.isFile()) {
+    let raw: string;
+    try { raw = await readFile(dotGit, 'utf8'); }
+    catch { return null; }
+    const match = /^gitdir:\s*(.+)$/mu.exec(raw.trim());
+    if (!match) return null;
+    const gitdir = path.resolve(candidate, match[1]!.trim());
+    const worktreesDir = path.dirname(gitdir);
+    const dotGitDir = path.dirname(worktreesDir);
+    if (path.basename(worktreesDir) !== 'worktrees' || path.basename(dotGitDir) !== '.git') return null;
+    const primary = path.dirname(dotGitDir);
+    if (isOutsideLocal(primary) && await exists(path.join(primary, '.tiller/project.json'))) {
+      return resolvedPath(primary);
+    }
+  }
+  return null;
+}
+
 /** Resolve a command started from a task worktree back to the main project checkout. */
 export async function resolveProjectRoot(input: string): Promise<string> {
   const candidate = await projectCandidate(input) ?? path.resolve(input);
+  const fastPrimary = await resolvePrimaryFromGitEntry(candidate);
+  if (fastPrimary !== null) return fastPrimary;
+
   const top = (await gitStdout(candidate, ['rev-parse', '--show-toplevel']))?.trim() || candidate;
   const roots = worktreeRoots(await gitStdout(top, ['worktree', 'list', '--porcelain']));
   const verified: string[] = [];
   for (const root of roots) {
     if (await exists(path.join(root, '.tiller/project.json'))) verified.push(root);
   }
-  const outsideLocal = (target: string): boolean => !target.split(path.sep).join('/').includes('/.tiller/local/');
   // After worktree-only init, primary has no META; prefer the git toplevel over an init worktree.
-  const main = verified.find(outsideLocal)
-    ?? (outsideLocal(top) ? top : null)
-    ?? (outsideLocal(path.resolve(candidate)) ? path.resolve(candidate) : null)
+  const main = verified.find(isOutsideLocal)
+    ?? (isOutsideLocal(top) ? top : null)
+    ?? (isOutsideLocal(path.resolve(candidate)) ? path.resolve(candidate) : null)
     ?? verified[0]
     ?? candidate;
   return resolvedPath(main);

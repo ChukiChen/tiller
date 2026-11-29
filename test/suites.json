@@ -12,6 +12,7 @@
   "integration": [
     "code-quality-refactor.test.mjs",
     "core.test.mjs",
+    "git-hotpath-perf.test.mjs",
     "repository-paths.test.mjs",
     "java-runners.test.mjs",
     "upgrade.test.mjs",

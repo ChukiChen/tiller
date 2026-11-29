@@ -282,7 +282,7 @@ test('CASE-048 global cases use module kinds and scenarios with resolvable named
   const kinds = ['behavior', 'interface', 'performance', 'security'];
   const library = await readCaseLibrary(repository);
   assert.deepEqual(library.issues, []);
-  assert.equal(library.cases.length, 344);
+  assert.equal(library.cases.length, 349);
   const ids = library.cases.map(item => item.id);
   assert.equal(new Set(ids).size, ids.length);
   assert.ok(ids.every(id => /^CASE-\d{3}$/u.test(id)));
@@ -290,7 +290,7 @@ test('CASE-048 global cases use module kinds and scenarios with resolvable named
     performance: item.performance, security: item.security })), [
     { module: 'initialization', behavior: 40, interface: 10, performance: 7, security: 10 },
     { module: 'standards', behavior: 22, interface: 15, performance: 0, security: 0 },
-    { module: 'verification', behavior: 18, interface: 15, performance: 15, security: 4 },
+    { module: 'verification', behavior: 19, interface: 15, performance: 19, security: 4 },
     { module: 'workflow', behavior: 111, interface: 68, performance: 0, security: 7 },
   ]);
   assert.equal(library.scenarios.length, 2);
@@ -331,7 +331,7 @@ test('CASE-048 global cases use module kinds and scenarios with resolvable named
 test('CASE-245 全局用例库同步文档 CLI 名称与版本', async () => {
   const library = await readCaseLibrary(repository);
   assert.deepEqual(library.issues, []);
-  assert.equal(library.cases.length, 344);
+  assert.equal(library.cases.length, 349);
   const added = library.cases.filter(item => Number(item.id.slice(5)) >= 242 && Number(item.id.slice(5)) <= 245);
   assert.deepEqual(added.map(item => item.id), ['CASE-242', 'CASE-243', 'CASE-244', 'CASE-245']);
   const standards = library.modules.find(item => item.module === 'standards');

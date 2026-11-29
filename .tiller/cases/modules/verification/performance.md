@@ -374,3 +374,99 @@
 ### 预期结果
 
 测试通过，并且文本输入上限允许空文件零值并拒绝非法选项。
+
+## CASE-368 treeDigest 在 Git 与非 Git 目录保持摘要一致且 O(1) 调用
+
+- 类型：performance
+- 优先级：medium
+- 模块：verification
+- 关联 AC：AC-1
+- 需求：`.tiller/specs/modules/verification/git-hotpath-perf.md`
+
+### 前置条件
+
+- 存在包含干净、修改、新增、删除、子目录与符号链接文件的 Git 仓库及非 Git 目录
+
+### 步骤
+
+1. 1. 对比 treeDigest 与逐文件 fileDigest 及 treeDigestAtCommit 的摘要结果。2. 统计不同文件规模下的 Git 子进程调用次数。
+
+### 输入
+
+- 小规模与多文件仓库工作树及非 Git 目录
+
+### 预期结果
+
+Git 工作树与提交树及逐文件哈希摘要完全一致，调用次数与文件数无关且非 Git 目录零无效 git 调用
+
+## CASE-369 caseChangedSinceBase 按变更剪枝并批量读取基线用例文件
+
+- 类型：performance
+- 优先级：medium
+- 模块：verification
+- 关联 AC：AC-2
+- 需求：`.tiller/specs/modules/verification/git-hotpath-perf.md`
+
+### 前置条件
+
+- 任务存在多条未验证 AC 且全局用例库包含多个未改动与改动用例文件
+
+### 步骤
+
+1. 1. 在未改动、新增与修改用例的场景下执行 checkFlow。2. 校验用例变更识别结果与基线对象批量读取。
+
+### 输入
+
+- 含多文件多用例的测试仓库与多条未验证 AC
+
+### 预期结果
+
+未改动用例文件不触发 git show，同一改动文件只批量读取一次且识别结果与旧逻辑一致
+
+## CASE-370 acceptFlow 单次自检且 evaluateFlow 复用纯串行只读 Git 快照
+
+- 类型：performance
+- 优先级：medium
+- 模块：verification
+- 关联 AC：AC-3
+- 需求：`.tiller/specs/modules/verification/git-hotpath-perf.md`
+
+### 前置条件
+
+- 任务已完成需求、设计与验证并满足验收前提
+
+### 步骤
+
+1. 1. 分别运行 checkFlow 与 acceptFlow 并核对返回结果、阻塞项、警告项和自检内容。2. 核对单次 check 与 accept 不再双跑评估且严格串行复用快照。
+
+### 输入
+
+- 待验收任务工作树（含干净与存在未提交改动/弱化测试的边界场景）
+
+### 预期结果
+
+acceptFlow 仅执行一次完整自检，checkFlow 与 releaseChecklist 复用单次快照且所有语义不变
+
+## CASE-372 纯串行热路径优化在无并发改动下保持稳定提速与全套无回归
+
+- 类型：performance
+- 优先级：medium
+- 模块：verification
+- 关联 AC：AC-5
+- 需求：`.tiller/specs/modules/verification/git-hotpath-perf.md`
+
+### 前置条件
+
+- 核心源码完成构建且测试套件配置保持默认并发度
+
+### 步骤
+
+1. 1. 验证核心流程不引入新的并发 git 拉起且单命令端到端流程（start/confirm/verify/check/accept）在合理调用预算内完成。
+
+### 输入
+
+- 完整单任务生命周期测试夹具
+
+### 预期结果
+
+全链路通过且各命令 Git 调用次数处于严格串行最小预算内

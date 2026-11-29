@@ -21,7 +21,7 @@ import {
   syncTaskRecordsToWorktrees, taskBranchName, writeTaskWorktreeState,
 } from './task-worktrees.js';
 import type { ProjectMetadata } from './types.js';
-import { checkFlow, inspectFlow, latestAcceptance, taskStage, taskStageForTask } from './flow-check.js';
+import { evaluateFlow, latestAcceptance, taskStage, taskStageForTask } from './flow-check.js';
 import {
   assertTaskOpen, criteriaList, designFieldIssues, discoverTaskIds, emptyDesignTemplate, excludedPath, expectedSubject,
   flowSize, flowType, importedCriteria, normalizeLine, parseRequirementFile, parseTask, readTask, recordSafety,
@@ -30,7 +30,7 @@ import {
   writeTask,
 } from './flow-doc.js';
 import {
-  changedFiles, commitTaskRecords, currentCommit, fileDigest, head, mirrorPrimaryDirtyIntoWorktree,
+  commitTaskRecords, currentCommit, fileDigestsBatch, mirrorPrimaryDirtyIntoWorktree, readGitStatus,
 } from './flow-git.js';
 import {
   CONFIRMATION_GATES, CONFIRMATION_OBJECTS, HISTORICAL_TASK_DIRECTORY, MARKER_PREFIX, STABLE_REQUIREMENT_PREFIX,
@@ -121,12 +121,23 @@ export async function startFlow(rootInput: string, idInput: string, input: FlowS
       item = input.item;
     }
     const scope = scopeValues(input.targets, size);
-    const base = (await head(root)) ?? 'no-git';
+    const initialStatus = await readGitStatus(root);
+    const base = initialStatus.ok && initialStatus.head ? initialStatus.head : 'no-git';
+    const initialDirty = initialStatus.ok && initialStatus.head
+      ? [...new Set([...initialStatus.trackedFromHead, ...initialStatus.untracked])]
+      : [];
+    const preExistingPaths = initialDirty.filter(changed =>
+      !excludedPath(changed, idInput)
+      && !changed.startsWith(`${TASK_DIRECTORY}/`)
+      && !changed.startsWith(`${HISTORICAL_TASK_DIRECTORY}/`),
+    );
     const preExisting: Record<string, string> = {};
-    for (const changed of (await changedFiles(root, base)) ?? []) {
-      if (excludedPath(changed, idInput) || changed.startsWith(`${TASK_DIRECTORY}/`) || changed.startsWith(`${HISTORICAL_TASK_DIRECTORY}/`)) continue;
-      try { preExisting[changed] = await fileDigest(root, changed); }
-      catch { /* Deleted pre-existing paths cannot be compared later. */ }
+    if (preExistingPaths.length) {
+      const digests = await fileDigestsBatch(root, preExistingPaths);
+      for (const changed of preExistingPaths) {
+        const digest = digests.get(changed);
+        if (digest !== undefined) preExisting[changed] = digest;
+      }
     }
     const created = new Date().toISOString();
     const structuredRequirement = renderStructuredRequirement(requirement, criteria, requirementFile, requirementContent);
@@ -148,7 +159,7 @@ export async function startFlow(rootInput: string, idInput: string, input: FlowS
       await writePreExisting(root, idInput, preExisting);
       await mkdir(path.dirname(path.join(recordRoot, relative)), { recursive: true });
       await applyChanges(recordRoot, [{ path: relative, before: null, after: content }]);
-      await mirrorPrimaryDirtyIntoWorktree(root, recordRoot, idInput);
+      await mirrorPrimaryDirtyIntoWorktree(root, recordRoot, idInput, initialDirty);
       await syncTaskRecordsToWorktrees(root, worktrees);
     } catch (error) {
       await rollbackTaskWorktrees(root, worktrees);
@@ -237,8 +248,7 @@ export async function resumeFlow(rootInput: string, id?: string) {
   return { tasks };
 }
 
-export async function confirmFlow(rootInput: string, id: string, gateInput: string, input: FlowConfirmInput = {}) {
-  const root = (await resolveTaskCheckout(rootInput, id)).taskRoot;
+async function confirmFlowWithRoot(root: string, id: string, gateInput: string, input: FlowConfirmInput = {}) {
   return withProjectLock(root, async () => {
     const task = await readTask(root, id);
     assertTaskOpen(task);
@@ -266,7 +276,7 @@ export async function confirmFlow(rootInput: string, id: string, gateInput: stri
       if (safety.length) fail('UNSAFE_RECORD', `设计正文${safety.join('；')}`);
     }
     if (gate === 'acceptance') {
-      const checked = await inspectFlow(root, id, {
+      const checked = await evaluateFlow(root, id, task, {
         allowReported: input.allowReported === true,
         ignoreAcceptance: true,
       });
@@ -290,18 +300,14 @@ export async function confirmFlow(rootInput: string, id: string, gateInput: stri
   });
 }
 
+export async function confirmFlow(rootInput: string, id: string, gateInput: string, input: FlowConfirmInput = {}) {
+  const root = (await resolveTaskCheckout(rootInput, id)).taskRoot;
+  return confirmFlowWithRoot(root, id, gateInput, input);
+}
+
 export async function acceptFlow(rootInput: string, id: string, input: FlowConfirmInput = {}) {
   const root = (await resolveTaskCheckout(rootInput, id)).taskRoot;
-  const task = await readTask(root, id);
-  assertTaskOpen(task);
-  const specIssues = await specMountIssues(root, task);
-  if (specIssues.length) fail('SPEC_OVERFLOW', specOverflowMessage(specIssues, referencedSpecPaths(task)));
-  const checked = await checkFlow(root, id, {
-    allowReported: input.allowReported === true,
-    ignoreAcceptance: true,
-  });
-  if (!checked.ready) fail('NOT_READY', `技术自检未通过：${checked.issues.join('；')}`);
-  return confirmFlow(root, id, 'acceptance', input);
+  return confirmFlowWithRoot(root, id, 'acceptance', input);
 }
 
 export async function reviewFlow(rootInput: string, id: string, input: FlowReviewInput = {}) {

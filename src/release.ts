@@ -2,6 +2,9 @@ import { lstat } from 'node:fs/promises';
 import path from 'node:path';
 import { inspectProject, META } from './core.js';
 import { readTextIfExists } from './files.js';
+import {
+  readGitStatus, snapshotCommitExists, snapshotIndexEntries, snapshotStatus, type FlowGitSnapshot,
+} from './flow-git.js';
 import { runGit } from './git.js';
 import { templatePathsForPlatform } from './project-metadata.js';
 import { planUpgrade } from './upgrade.js';
@@ -37,18 +40,19 @@ function ignored(relative: string, id: string): boolean {
     || relative.startsWith('.tiller/local/') || relative.includes('/node_modules/');
 }
 
-async function dirtyTaskScope(root: string, input: ReleaseChecklistInput): Promise<string[] | null> {
-  const repository = await runGit(root, ['rev-parse', '--is-inside-work-tree']);
-  if (!repository.ok) return null;
-  const tracked = await runGit(root, ['diff', '--name-only', '-z', 'HEAD', '--']);
-  const untracked = await runGit(root, ['ls-files', '-z', '--others', '--exclude-standard', '--', ...input.scope]);
-  if (!tracked.ok || !untracked.ok) return null;
-  return [...new Set([...tracked.stdout.split('\0'), ...untracked.stdout.split('\0')].filter(Boolean))]
+async function dirtyTaskScope(root: string, input: ReleaseChecklistInput, snapshot?: FlowGitSnapshot): Promise<string[] | null> {
+  const status = snapshot ? await snapshotStatus(snapshot) : await readGitStatus(root);
+  if (!status.ok || !status.head) return null;
+  return [...new Set([...status.trackedFromHead, ...status.untracked])]
     .filter(relative => !ignored(relative, input.id) && inScope(relative, input.scope)).sort();
 }
 
 /** Read-only release gate. It never publishes or mutates project files. */
-export async function releaseChecklist(rootInput: string, input: ReleaseChecklistInput): Promise<ReleaseChecklist> {
+export async function releaseChecklist(
+  rootInput: string,
+  input: ReleaseChecklistInput,
+  snapshot?: FlowGitSnapshot,
+): Promise<ReleaseChecklist> {
   const root = path.resolve(rootInput);
   const items: ReleaseItem[] = [];
   const add = (id: string, title: string, status: ReleaseItemStatus, detail: string): void => {
@@ -62,9 +66,11 @@ export async function releaseChecklist(rootInput: string, input: ReleaseChecklis
   if (!commit || commit === 'no-git') {
     add('acceptance-commit', '验收提交可追溯', 'fail', '未记录可用 Git 验收提交。');
   } else {
-    const exists = await runGit(root, ['cat-file', '-e', `${commit}^{commit}`]);
-    add('acceptance-commit', '验收提交可追溯', exists.ok ? 'pass' : 'fail',
-      exists.ok ? `验收提交 ${commit} 可读取。` : `验收提交 ${commit} 不可读取。`);
+    const exists = snapshot
+      ? await snapshotCommitExists(snapshot, commit)
+      : (await runGit(root, ['cat-file', '-e', `${commit}^{commit}`])).ok;
+    add('acceptance-commit', '验收提交可追溯', exists ? 'pass' : 'fail',
+      exists ? `验收提交 ${commit} 可读取。` : `验收提交 ${commit} 不可读取。`);
   }
 
   let metadata: Awaited<ReturnType<typeof inspectProject>>['metadata'] = null;
@@ -92,14 +98,24 @@ export async function releaseChecklist(rootInput: string, input: ReleaseChecklis
     try { if ((await lstat(path.join(root, relative))).isFile()) existingManaged.push(relative); }
     catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error; }
   }
-  const repository = await runGit(root, ['rev-parse', '--is-inside-work-tree']);
-  if (!repository.ok) {
+  const status = snapshot ? await snapshotStatus(snapshot) : await readGitStatus(root);
+  if (!status.ok) {
     add('managed-entry-tracking', '受管入口已纳入 Git', 'na', '未检测到 Git 工作树；跳过受管入口跟踪检查。');
+  } else if (!existingManaged.length) {
+    add('managed-entry-tracking', '受管入口已纳入 Git', 'pass', '没有需要检查的受管入口文件。');
+  } else if (snapshot) {
+    const entries = await snapshotIndexEntries(snapshot);
+    if (entries === null) {
+      add('managed-entry-tracking', '受管入口已纳入 Git', 'fail', '无法读取受管入口的 Git 跟踪状态。');
+    } else {
+      const tracked = new Set(entries.map(entry => entry.path));
+      const untracked = existingManaged.filter(relative => !tracked.has(relative));
+      add('managed-entry-tracking', '受管入口已纳入 Git', untracked.length ? 'fail' : 'pass',
+        untracked.length ? `受管入口未纳入 Git 跟踪：${untracked.join('、')}；先执行 git add 再提交。` : '磁盘上的受管入口均已纳入 Git。');
+    }
   } else {
-    const listed = existingManaged.length ? await runGit(root, ['ls-files', '-z', '--', ...existingManaged]) : null;
-    if (listed === null) {
-      add('managed-entry-tracking', '受管入口已纳入 Git', 'pass', '没有需要检查的受管入口文件。');
-    } else if (!listed.ok) {
+    const listed = await runGit(root, ['ls-files', '-z', '--', ...existingManaged]);
+    if (!listed.ok) {
       add('managed-entry-tracking', '受管入口已纳入 Git', 'fail', '无法读取受管入口的 Git 跟踪状态。');
     } else {
       const tracked = new Set(listed.stdout.split('\0').filter(Boolean));
@@ -134,7 +150,13 @@ export async function releaseChecklist(rootInput: string, input: ReleaseChecklis
     }
   }
 
-  const dirty = await dirtyTaskScope(root, input);
+  const dirty = await dirtyTaskScope(root, input, snapshot ?? {
+    root,
+    base: 'no-git',
+    status,
+    commitChecked: new Map(),
+    blobs: new Map(),
+  });
   if (dirty === null) add('scope-clean', '任务范围已提交', 'fail', '无法读取 Git 工作树状态。');
   else add('scope-clean', '任务范围已提交', dirty.length ? 'fail' : 'pass',
     dirty.length ? `仍有未提交改动：${dirty.join('、')}` : '任务范围内没有未提交改动。');
