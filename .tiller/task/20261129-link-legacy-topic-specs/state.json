@@ -1,0 +1,89 @@
+{
+  "version": 2,
+  "id": "20261129-link-legacy-topic-specs",
+  "title": "补齐 workflow 与 verification 历史专题规格主文件索引",
+  "type": "documentation",
+  "size": "small",
+  "stage": "需求已确认",
+  "stageReason": "需求确认有效，等待交付验收。",
+  "createdAt": "2026-11-29T14:39:32.930Z",
+  "updatedAt": "2026-11-29T14:40:43.419Z",
+  "base": "85e6fd78d32828afe9539041ced941cd21e801b6",
+  "scope": [
+    ".tiller/specs"
+  ],
+  "format": "structured",
+  "slug": "link-legacy-topic-specs",
+  "summary": "补齐workflow与verification历史专题specs主文件挂链索引",
+  "stages": [
+    {
+      "id": "requirements",
+      "name": "需求确认",
+      "required": true,
+      "status": "passed",
+      "attempts": 1,
+      "updatedAt": "2026-11-29T14:40:43.419Z",
+      "summary": "ChukiChen 已确认（85e6fd78d328）",
+      "completedAt": "2026-11-29T14:40:43.419Z",
+      "evidence": {
+        "by": "ChukiChen",
+        "commit": "85e6fd78d32828afe9539041ced941cd21e801b6",
+        "subject": "0d112a244f3ad1eaca5e39d0641d9873fbdbf359a86c2002d5bbdf4ec8896c8c"
+      }
+    },
+    {
+      "id": "review",
+      "name": "独立评审",
+      "required": false,
+      "status": "skipped",
+      "attempts": 0,
+      "updatedAt": "2026-11-29T14:39:32.930Z",
+      "summary": "按需执行"
+    },
+    {
+      "id": "acceptance",
+      "name": "交付验收",
+      "required": true,
+      "status": "pending",
+      "attempts": 0,
+      "updatedAt": "2026-11-29T14:39:32.930Z",
+      "summary": "待交付验收"
+    }
+  ],
+  "timing": {
+    "mode": "estimated",
+    "idleGapMs": 600000,
+    "wallClockMs": 70489,
+    "activeMs": 18179,
+    "verifyMs": 0,
+    "humanWaitMs": 52310,
+    "idleMs": 0,
+    "byStage": {
+      "requirements": 18179
+    },
+    "samples": 3
+  },
+  "effort": {
+    "humanEstimateMs": 1800000,
+    "formulaMs": 1800000,
+    "source": "formula",
+    "complexity": "low",
+    "complexitySource": "auto",
+    "basis": "documentation/small/low, 3 AC, 0 files",
+    "updatedAt": "2026-11-29T14:40:43.419Z"
+  },
+  "confirmations": [
+    {
+      "gate": "requirements",
+      "object": "需求正文（目标、范围与验收条件）",
+      "quote": "这个你处理完自动合并完成任务吧",
+      "by": "ChukiChen",
+      "commit": "85e6fd78d32828afe9539041ced941cd21e801b6",
+      "subject": "0d112a244f3ad1eaca5e39d0641d9873fbdbf359a86c2002d5bbdf4ec8896c8c",
+      "at": "2026-11-29T14:40:43.419Z"
+    }
+  ],
+  "verifications": [],
+  "review": null,
+  "closures": []
+}
