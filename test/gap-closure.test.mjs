@@ -51,6 +51,7 @@ test('CASE-186 check locates specs and context writeback suggestions without blo
 
 test('CASE-300 stable requirement files suppress generic specs writeback warnings', async t => {
   const root = initializedFixture(t);
+  put(root, '.tiller/specs/modules/workflow/requirements.md', '# 工作流需求\n\n- [已有工作流能力](known-behavior.md)\n');
   put(root, '.tiller/specs/modules/workflow/known-behavior.md', [
     '# 已有工作流能力',
     '',

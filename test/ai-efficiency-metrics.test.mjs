@@ -178,9 +178,9 @@ test('CASE-384 verify 记录精确 durationMs 且 state.json 自动维护闭环 
   success(cli(root, 'start', id, '--title', '计时验证', '--requirement', '记录执行耗时',
     '--criterion', 'AC-1=行为稳定', '--type', 'feature', '--size', 'standard', '--target', 'src', '--target', 'test'));
   const wt = taskRecordRoot(root, id);
-  success(cli(wt, 'confirm', id, 'requirements', '--by', 'Alice'));
+  success(cli(wt, 'confirm', id, 'requirements', '--by', 'Alice', '--no-spec-change', '--spec-reason', '测试夹具不改全局规格'));
   fillDesign(root, id);
-  success(cli(wt, 'confirm', id, 'design', '--by', 'Alice'));
+  success(cli(wt, 'confirm', id, 'design', '--by', 'Alice', '--no-design-sync', '--design-reason', '测试夹具不改模块设计'));
   put(wt, 'src/app.mjs', 'export const ok = true;\nexport const value = 42;\n');
   git(wt, 'add', 'src/app.mjs');
   git(wt, 'commit', '--quiet', '-m', 'feat(workflow): 更新实现');
@@ -287,7 +287,7 @@ test('CASE-385 多维度人工基线自动计算与 complexity/estimate 人工�
   assert.equal(badEstimate.error.code, 'INVALID_ARGUMENT');
 
   // Force manual estimate during requirements confirmation.
-  const confirmed = success(cli(wt, 'confirm', id, 'requirements', '--by', 'Bob', '--estimate', '4h'));
+  const confirmed = success(cli(wt, 'confirm', id, 'requirements', '--by', 'Bob', '--estimate', '4h', '--no-spec-change', '--spec-reason', '测试夹具不改全局规格'));
   assert.equal(confirmed.effort.source, 'manual');
   assert.equal(confirmed.effort.humanEstimateMs, 4 * 3_600_000);
   assert.equal(confirmed.effort.by, 'Bob');
@@ -296,7 +296,7 @@ test('CASE-385 多维度人工基线自动计算与 complexity/estimate 人工�
 
   // Subsequent design confirm & verify MUST NOT overwrite manual estimate, while still refreshing formulaMs.
   fillDesign(root, id);
-  success(cli(wt, 'confirm', id, 'design', '--by', 'Bob'));
+  success(cli(wt, 'confirm', id, 'design', '--by', 'Bob', '--no-design-sync', '--design-reason', '测试夹具不改模块设计'));
   put(wt, 'src/app.mjs', `${'export const line = 1;\n'.repeat(250)}`);
   git(wt, 'add', 'src/app.mjs');
   git(wt, 'commit', '--quiet', '-m', 'feat(workflow): 扩充逻辑代码');
@@ -383,7 +383,7 @@ test('CASE-386 check 严格只读且向后兼容历史 state.json 并满足记�
   success(cli(root, 'start', id, '--title', '只读与安全', '--requirement', '校验 check 只读与安全',
     '--criterion', 'AC-1=行为稳定', '--type', 'feature', '--size', 'small'));
   const wt = taskRecordRoot(root, id);
-  success(cli(wt, 'confirm', id, 'requirements', '--by', 'Alice'));
+  success(cli(wt, 'confirm', id, 'requirements', '--by', 'Alice', '--no-spec-change', '--spec-reason', '测试夹具不改全局规格'));
   success(cli(wt, 'verify', id, '--criterion', 'AC-1', '--case', 'CASE-001'));
 
   const taskPath = join(wt, `.tiller/task/${id}/task.md`);
@@ -506,7 +506,7 @@ test('CASE-388 check 与 inspectFlow 回显 timing 与 effort 且保持只读与
   success(cli(root, 'start', id, '--title', '自检回显', '--requirement', '回显 timing 和 effort',
     '--criterion', 'AC-1=行为稳定', '--type', 'feature', '--size', 'small'));
   const wt = taskRecordRoot(root, id);
-  success(cli(wt, 'confirm', id, 'requirements', '--by', 'Alice'));
+  success(cli(wt, 'confirm', id, 'requirements', '--by', 'Alice', '--no-spec-change', '--spec-reason', '测试夹具不改全局规格'));
   success(cli(wt, 'verify', id, '--criterion', 'AC-1', '--case', 'CASE-001'));
 
   const statePath = join(wt, `.tiller/task/${id}/state.json`);

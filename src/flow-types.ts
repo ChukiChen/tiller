@@ -8,6 +8,7 @@ export const TYPES = [
   'review', 'validation', 'documentation', 'migration', 'operations',
 ] as const;
 export const CODE_TYPES = new Set<FlowType>(['feature', 'bugfix', 'improvement', 'migration', 'operations']);
+export const SPEC_SYNC_CODE_TYPES = new Set<FlowType>(['feature', 'bugfix', 'improvement', 'migration']);
 export const CONFIRMATION_GATES = ['requirements', 'design', 'acceptance'] as const;
 export const CONFIRMATION_OBJECTS: Record<FlowGate, string> = {
   requirements: '需求正文（目标、范围与验收条件）',
@@ -66,6 +67,16 @@ export interface TaskStageRecord {
   evidence?: StageEvidence;
 }
 
+export interface TaskSpecSyncExemption {
+  exempt: true;
+  reason: string;
+}
+
+export interface TaskSpecSync {
+  requirements?: TaskSpecSyncExemption;
+  design?: TaskSpecSyncExemption;
+}
+
 export interface FlowMeta {
   version: 2;
   id: string;
@@ -81,6 +92,7 @@ export interface FlowMeta {
   slug?: string;
   summary?: string;
   requirementFile?: string;
+  specSync?: TaskSpecSync;
 }
 
 export interface TaskTiming {
@@ -124,6 +136,7 @@ export interface TaskState {
   slug?: string;
   summary?: string;
   requirementFile?: string;
+  specSync?: TaskSpecSync;
   stages: TaskStageRecord[];
   timing?: TaskTiming;
   effort?: TaskEffort;
@@ -179,6 +192,7 @@ export interface FlowStartInput {
   title: string; requirement?: string; requirementFile?: string; type?: string; size?: string; targets?: string[];
   criteria: string[]; plan?: string; item?: string; slug?: string; summary?: string; skipInitGate?: boolean;
   complexity?: string; estimate?: string;
+  noSpecChange?: boolean; specReason?: string; noDesignSync?: boolean; designReason?: string;
 }
 export interface FlowVerifyInput {
   criteria?: string[]; test?: string; case?: string; command?: string; result?: string;
@@ -188,6 +202,7 @@ export interface FlowVerifyInput {
 export interface FlowConfirmInput {
   quote?: string; commit?: string; by?: string; allowReported?: boolean;
   complexity?: string; estimate?: string;
+  noSpecChange?: boolean; specReason?: string; noDesignSync?: boolean; designReason?: string;
 }
 export interface FlowCheckOptions { allowReported?: boolean; ignoreAcceptance?: boolean }
 export interface FlowReviewInput { findings?: string[]; blocking?: string[]; resolve?: string[]; by?: string }

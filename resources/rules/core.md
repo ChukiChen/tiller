@@ -16,7 +16,7 @@
 
 ## 人工确认
 
-默认只有需求、设计（standard）和交付验收。确认绑定 `task.md` 的结构化正文，记录确认人、时间、提交和摘要；原话可选。
+默认只有需求、设计（standard）和交付验收。确认绑定 `task.md` 的结构化正文，记录确认人、时间、提交和摘要；原话可选。展示需求/设计待确认前须先核对全局 specs/cases 并主动提示拟新建或更新的 specs/design/cases 清单（或豁免理由）。
 
 ## 测试与验证资料
 
@@ -30,7 +30,7 @@
 
 ## 任务记录约定
 
-轻量任务维护 `.tiller/task/<id>/task.md`（纯人读需求与设计）与 `state.json`（按 11 种类型冻结环节状态、确认、验证与评审，不兼容旧注释），依靠 Git 追溯；任务引用稳定 specs，需求含目标、范围、编号 AC，standard 设计含方案、取舍、影响、风险。6 类非代码任务按各自必需环节流转，不强求单元测试。任务引用的 specs 路径与 `AC-n` 是验收真相源；新增验收点须先回写 specs，否则 `confirm`/`check`/`accept` 阻断。长期结论同步 specs，未回写由 `check` 提示路径与提纲；大设计用 plan 拆分，已有任务用 `plan attach`，汇总用 `stats`。
+轻量任务维护 `.tiller/task/<id>/task.md`（纯人读需求与设计）与 `state.json`（按 11 种类型冻结环节状态、确认、验证与评审，不兼容旧注释）；代码任务须挂载稳定 specs（专题回链模块主 `requirements.md`）或 `--no-spec-change --spec-reason`，standard 同步校验模块主 `design.md` 或 `--no-design-sync --design-reason`。6 类非代码任务按必需环节流转，不强求单元测试。引用 specs 与 `AC-n` 是验收真相源；新增验收点须先回写 specs，否则 `confirm`/`check`/`accept` 阻断；未回写由 `check` 提示路径与提纲。大设计用 plan 拆分，已有任务用 `plan attach`，汇总用 `stats`。
 
 确认前校验必填段；需求和设计独立摘要，正文变化使确认失效。验证留摘要与旁路，完整命令和输出只进日志。不提交全文快照、日志、自举工程或安装包；需要时从 Git 取回或重跑。不得记录密钥、凭据或本机路径。
 

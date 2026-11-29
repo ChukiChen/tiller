@@ -1797,3 +1797,102 @@ check 输出包含 state.json 已有的 timing 与 effort，历史缺失字段�
 ### 预期结果
 
 delivery.md、entry.md、镜像文件与 project.json 摘要一致，明确验收汇报附 timing/effort 与可选 --estimate/--complexity 覆盖，必读受管文档不超过 8000 字符
+
+## CASE-390 代码任务需求规格同步强门禁与显式豁免
+
+- 类型：interface
+- 优先级：high
+- 模块：workflow
+- 关联 AC：AC-1
+- 需求：`.tiller/specs/modules/workflow/spec-sync-gate.md`
+
+### 前置条件
+
+- 已初始化 Git 工程并执行 start
+
+### 步骤
+
+1. 对无 specs 引用与无豁免的代码任务执行 confirm requirements、check 与 accept
+2. 对非代码与 validation 任务及带 --no-spec-change --spec-reason 的代码任务执行确认
+
+### 输入
+
+- feature/bugfix/improvement/migration 任务与 documentation/validation 任务
+
+### 预期结果
+
+未挂载且未豁免的代码任务以 SPEC_SYNC_REQUIRED 阻断，start 仅提示不阻断；显式豁免、补挂 specs 以及非代码/validation 任务放行
+
+## CASE-391 模块专题规格须在模块主 requirements.md 挂链
+
+- 类型：interface
+- 优先级：high
+- 模块：workflow
+- 关联 AC：AC-2
+- 需求：`.tiller/specs/modules/workflow/spec-sync-gate.md`
+
+### 前置条件
+
+- 存在模块专题规格文件 .tiller/specs/modules/<模块>/<专题>.md
+
+### 步骤
+
+1. 在模块主 requirements.md 缺失或未引用该专题时执行 confirm requirements、check 与 accept
+2. 在主 requirements.md 补挂专题链接后重新确认
+
+### 输入
+
+- 引用模块专题规格的代码任务
+
+### 预期结果
+
+缺主文件或未挂链以 SPEC_TOPIC_UNLINKED 阻断并指出主文件路径，补链后通过
+
+## CASE-392 standard 代码任务模块主 design.md 同步强门禁与豁免失效
+
+- 类型：interface
+- 优先级：high
+- 模块：workflow
+- 关联 AC：AC-3
+- 需求：`.tiller/specs/modules/workflow/spec-sync-gate.md`
+
+### 前置条件
+
+- standard 代码任务已完成需求确认与任务设计填写
+
+### 步骤
+
+1. 在模块主 design.md 缺失、空壳或未相对基线更新时执行 confirm design、check 与 accept
+2. 分别验证同步更新 design.md、显式 --no-design-sync --design-reason 豁免及修改豁免理由后确认失效
+
+### 输入
+
+- standard 代码任务与模块 design.md 变更或设计豁免参数
+
+### 预期结果
+
+未同步且未豁免以 DESIGN_SYNC_REQUIRED 阻断；同步更新或显式豁免后通过，修改豁免声明使原确认失效
+
+## CASE-394 受管规则前置告知、专题挂链约定、必读预算与 0.5.0 契约
+
+- 类型：interface
+- 优先级：medium
+- 模块：workflow
+- 关联 AC：AC-5
+- 需求：`.tiller/specs/modules/workflow/spec-sync-gate.md`
+
+### 前置条件
+
+- 已同步 resources/、.tiller/、AGENTS.md 与 CLI help
+
+### 步骤
+
+1. 检查受管入口、usage、core、requirements/design 规则与 CLI 帮助文案及必读字符总数
+
+### 输入
+
+- resources/entry.md、resources/usage.md、resources/rules/、tiller --help
+
+### 预期结果
+
+规则明确要求确认前主动披露拟更新 specs/design/cases 清单及专题挂链约定，必读总字符不超过 8000，版本保持 0.5.0

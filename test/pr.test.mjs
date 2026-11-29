@@ -69,7 +69,7 @@ function acceptTaskForPr(root, id) {
   }
   if (task.size === 'standard' && !task.confirmations.some(item => item.gate === 'design')) {
     fillDesign(checkout, id);
-    success(cli(checkout, 'confirm', id, 'design', '--by', 'Tiller Test'));
+    success(cli(checkout, 'confirm', id, 'design', '--by', 'Tiller Test', '--no-design-sync', '--design-reason', 'PR夹具不改模块设计'));
   }
   if (!task.verifications.length) {
     const added = success(cli(checkout, 'case', 'add', id, '--module', 'workflow', '--kind', 'behavior',
@@ -407,7 +407,7 @@ test('CASE-068 pr draft derives title, five sections and current AC state', asyn
   const wt = taskCheckout(root, id);
   fillDesign(wt, id);
   success(confirmTask(wt, id, 'requirements', '--by', 'Tiller Test'));
-  success(cli(wt, 'confirm', id, 'design', '--by', 'Tiller Test'));
+  success(cli(wt, 'confirm', id, 'design', '--by', 'Tiller Test', '--no-design-sync', '--design-reason', 'PR草稿测试夹具不改模块设计'));
   const added = success(cli(wt, 'case', 'add', id, '--module', 'workflow', '--kind', 'behavior',
     '--title', 'PR 草稿结构', '--expected', 'PR 草稿包含固定五段', '--criterion', 'AC-1'));
   assert.equal(added.id, 'CASE-001');

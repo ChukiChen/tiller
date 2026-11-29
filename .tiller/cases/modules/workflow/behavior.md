@@ -2976,3 +2976,28 @@ verifications 记录非负整数 durationMs，state.json timing 满足 wallClock
 ### 预期结果
 
 默认按非编码底噪与去噪多维模型计算 effort（source=formula，支持 project.json 覆盖系数）；传 --complexity 与 --estimate 后置 source=manual、保留 formulaMs 且后续写命令不覆写
+
+## CASE-393 规格同步豁免状态持久化、check 只读、安全校验与历史兼容
+
+- 类型：behavior
+- 优先级：high
+- 模块：workflow
+- 关联 AC：AC-4
+- 需求：`.tiller/specs/modules/workflow/spec-sync-gate.md`
+
+### 前置条件
+
+- 存在带 specSync 豁免的新任务与不含 specSync 的历史已验收任务
+
+### 步骤
+
+1. 检查 state.json 持久化、不安全理由拦截、check 只读与历史已验收任务复核
+2. 验证引用旧 specs 但未改动 specs/context 且无豁免时 check 输出精准回写提示
+
+### 输入
+
+- 含密钥/本机路径的豁免理由、历史已验收 state.json、旧 specs 引用任务
+
+### 预期结果
+
+豁免写入 state.json 且拦截不安全理由，check 零写盘并保留精准未回写提示，历史已验收任务不追溯阻断

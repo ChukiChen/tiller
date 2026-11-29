@@ -20,15 +20,17 @@ import {
 } from './task-worktrees.js';
 import { evaluateFlow, evaluateTaskStages, latestAcceptance, taskStageForTask } from './flow-check.js';
 import {
-  assertTaskOpen, criteriaList, designFieldIssues, discoverTaskIds, emptyDesignTemplate,
-  excludedPath, expectedSubject, flowSize, flowType, importedCriteria, normalizeLine, parseRequirementFile,
-  readTask, recordSafety, referencedSpecPaths, renderStructuredRequirement,
-  renderTaskDocument, renderTaskState, requirementFieldIssues, requirementsSubject, safeInput, scopeValues,
-  specMountIssues, specOverflowMessage, taskPath, taskStatePath, terminalStage, text, writePreExisting,
+  assertTaskOpen, criteriaList, designFieldIssues, designSyncIssues, designSyncRequiredMessage, discoverTaskIds,
+  emptyDesignTemplate, excludedPath, expectedSubject, flowSize, flowType, importedCriteria, normalizeLine,
+  normalizeSpecSync, parseRequirementFile, parseSpecExemptionInput, readTask, recordSafety, referencedSpecPaths,
+  renderStructuredRequirement, renderTaskDocument, renderTaskState, requirementFieldIssues, requirementsSubject,
+  safeInput, scopeValues, specMountIssues, specOverflowMessage, specRequirementSyncIssue, specSyncCodeType,
+  specTopicLinkIssues, specTopicUnlinkedMessage, taskPath, taskStatePath, terminalStage, text, writePreExisting,
   writeTaskState,
 } from './flow-doc.js';
 import {
-  commitTaskRecords, currentCommit, fileDigestsBatch, mirrorPrimaryDirtyIntoWorktree, proveTaskMerged, readGitStatus,
+  changedFiles, commitTaskRecords, createFlowGitSnapshot, currentCommit, fileDigestsBatch,
+  mirrorPrimaryDirtyIntoWorktree, proveTaskMerged, readGitStatus,
 } from './flow-git.js';
 import {
   appendTaskActivity, buildTaskMetrics, createInitialTaskMetrics, parseComplexityInput, parseEstimateInput,
@@ -47,7 +49,7 @@ export type {
   EffortSource, FlowCheck, FlowCheckOptions, FlowCloseStatus, FlowClosure, FlowConfirmInput, FlowConfirmation,
   FlowCriterion, FlowGate, FlowMeta, FlowResult, FlowReview, FlowReviewFinding, FlowReviewInput, FlowSize, FlowStage,
   FlowStartInput, FlowTask, FlowType, FlowVerification, FlowVerifyInput, StageEvidence, StageId, StageStatus,
-  TaskComplexity, TaskEffort, TaskStage, TaskStageRecord, TaskState, TaskTiming,
+  TaskComplexity, TaskEffort, TaskSpecSync, TaskSpecSyncExemption, TaskStage, TaskStageRecord, TaskState, TaskTiming,
 } from './flow-types.js';
 export {
   discoverLegacyTaskIds, discoverTaskIds, readTask, readTaskStateIfPresent, renderTaskDocument, renderTaskState,
@@ -112,6 +114,19 @@ export async function startFlow(rootInput: string, idInput: string, input: FlowS
   if (input.slug !== undefined && !slug) fail('INVALID_FLOW_INPUT', '--slug 必须是 1-64 位英文、数字或连字符组成的简短描述。');
   const summary = input.summary === undefined ? undefined : safeInput(text(input.summary, '任务摘要', 200), '任务摘要');
   if ((input.plan === undefined) !== (input.item === undefined)) fail('INVALID_FLOW_INPUT', '--plan 和 --item 必须同时提供。');
+  const reqExemption = parseSpecExemptionInput(
+    input.noSpecChange, input.specReason, '--no-spec-change', '--spec-reason', '需求规格豁免理由',
+  );
+  const designExemption = parseSpecExemptionInput(
+    input.noDesignSync, input.designReason, '--no-design-sync', '--design-reason', '模块设计豁免理由',
+  );
+  if (input.requirementFile !== undefined && reqExemption) {
+    fail('INVALID_FLOW_INPUT', '--requirement-file 与 --no-spec-change 不能同时使用。');
+  }
+  const specSync = normalizeSpecSync({
+    ...(reqExemption ? { requirements: reqExemption } : {}),
+    ...(designExemption ? { design: designExemption } : {}),
+  });
   const relative = taskPath(idInput);
   const stateRelative = taskStatePath(idInput);
   await assertGitIdentity(root);
@@ -205,6 +220,7 @@ export async function startFlow(rootInput: string, idInput: string, input: FlowS
         format: 'structured',
         ...(plan && item ? { plan, item } : {}), ...(slug ? { slug } : {}), ...(summary ? { summary } : {}),
         ...(requirementFile ? { requirementFile } : {}),
+        ...(specSync ? { specSync } : {}),
       },
       title,
       requirement: structuredRequirement,
@@ -221,6 +237,9 @@ export async function startFlow(rootInput: string, idInput: string, input: FlowS
       snapshotStage: '已开始',
       snapshotStageReason: '任务已建立，等待需求确认。',
     };
+    if (specSyncCodeType(task.meta) && !referencedSpecPaths(task).length && !specSync?.requirements) {
+      warnings.push('代码任务尚未关联全局 specs：若涉及新增模块或变更需求，请在任务 worktree 中新建/补充 `.tiller/specs/...` 并通过“需求来源”引用；若确认不涉及需求规格变化，请在 `confirm requirements` 时提供 `--no-spec-change --spec-reason "<理由>"`。');
+    }
     const docContent = renderTaskDocument(task);
     const stateContent = renderTaskState(task);
     const worktrees = await createTaskWorktrees(root, metadata, { id: idInput, type, ...(slug ? { slug } : {}) });
@@ -253,6 +272,7 @@ export async function startFlow(rootInput: string, idInput: string, input: FlowS
       warnings, ...(plan && item ? { plan, item } : {}),
       ...(slug ? { slug } : {}), ...(summary ? { summary } : {}),
       ...(requirementFile ? { requirementFile } : {}),
+      ...(specSync ? { specSync } : {}),
       next: `核对结构化需求正文后确认：tiller confirm ${idInput} requirements [--by "<确认人>"]`,
     };
   });
@@ -299,6 +319,7 @@ export async function resumeFlow(rootInput: string, id?: string) {
       ...(task.meta.plan && task.meta.item ? { plan: task.meta.plan, item: task.meta.item } : {}),
       ...(task.meta.slug ? { slug: task.meta.slug } : {}), ...(task.meta.summary ? { summary: task.meta.summary } : {}),
       ...(task.meta.requirementFile ? { requirementFile: task.meta.requirementFile } : {}),
+      ...(task.meta.specSync ? { specSync: task.meta.specSync } : {}),
       stage: stage.stage, stageReason: stage.reason, stages,
       ...(task.timing ? { timing: task.timing } : {}),
       ...(task.effort ? { effort: task.effort } : {}),
@@ -337,6 +358,18 @@ async function confirmFlowWithRoot(root: string, id: string, gateInput: string, 
     assertTaskOpen(task);
     if (!CONFIRMATION_GATES.includes(gateInput as FlowGate)) fail('INVALID_CONFIRMATION_GATE', `确认节点必须是：${CONFIRMATION_GATES.join(', ')}。`);
     const gate = gateInput as FlowGate;
+    if ((input.noSpecChange || input.specReason !== undefined) && gate !== 'requirements') {
+      fail('INVALID_FLOW_INPUT', '--no-spec-change 与 --spec-reason 仅适用于 confirm requirements。');
+    }
+    if ((input.noDesignSync || input.designReason !== undefined) && gate !== 'design') {
+      fail('INVALID_FLOW_INPUT', '--no-design-sync 与 --design-reason 仅适用于 confirm design。');
+    }
+    const reqExemption = parseSpecExemptionInput(
+      input.noSpecChange, input.specReason, '--no-spec-change', '--spec-reason', '需求规格豁免理由',
+    );
+    const designExemption = parseSpecExemptionInput(
+      input.noDesignSync, input.designReason, '--no-design-sync', '--design-reason', '模块设计豁免理由',
+    );
     const explicitComplexity = input.complexity !== undefined ? parseComplexityInput(input.complexity) : undefined;
     const explicitEstimateMs = input.estimate !== undefined
       ? parseEstimateInput(input.estimate, metadata.effort?.dayHours)
@@ -344,38 +377,85 @@ async function confirmFlowWithRoot(root: string, id: string, gateInput: string, 
     const quote = input.quote === undefined ? '' : safeInput(text(input.quote, '用户原话', 4000), '用户原话');
     const by = safeInput(await resolveConfirmer(root, input.by), '确认人');
     const warnings: string[] = [];
-    const specIssues = await specMountIssues(root, task);
-    if (specIssues.length) fail('SPEC_OVERFLOW', specOverflowMessage(specIssues, referencedSpecPaths(task)));
+    const nextSpecSync = { ...(task.meta.specSync ?? {}) };
     if (gate === 'requirements') {
-      const missing = requirementFieldIssues(task);
+      if (reqExemption) {
+        if (referencedSpecPaths(task).length > 0) {
+          fail('INVALID_FLOW_INPUT', '任务已引用全局 specs，不能同时声明 --no-spec-change。');
+        }
+        nextSpecSync.requirements = reqExemption;
+      } else if (referencedSpecPaths(task).length > 0 && nextSpecSync.requirements) {
+        delete nextSpecSync.requirements;
+      }
+    }
+    if (gate === 'design' && designExemption) {
+      nextSpecSync.design = designExemption;
+    }
+    let normalizedSpecSync = normalizeSpecSync(nextSpecSync);
+    const buildWorkingTask = (specSyncValue: typeof normalizedSpecSync): FlowTask => {
+      const nextMeta = { ...task.meta };
+      if (specSyncValue) nextMeta.specSync = specSyncValue;
+      else delete nextMeta.specSync;
+      return { ...task, meta: nextMeta };
+    };
+    let workingTask = buildWorkingTask(normalizedSpecSync);
+    const specIssues = await specMountIssues(root, workingTask);
+    if (specIssues.length) fail('SPEC_OVERFLOW', specOverflowMessage(specIssues, referencedSpecPaths(workingTask)));
+    const topicIssues = await specTopicLinkIssues(root, workingTask);
+    if (topicIssues.length) fail('SPEC_TOPIC_UNLINKED', specTopicUnlinkedMessage(topicIssues));
+    if (gate === 'requirements') {
+      const missing = requirementFieldIssues(workingTask);
       if (missing.length) fail('MISSING_REQUIREMENTS', `需求正文缺少可执行内容：${missing.join('、')}；请补齐后再确认。`);
-      if (!task.criteria.length) fail('MISSING_REQUIREMENTS', '没有可确认的验收条件。');
-      const safety = recordSafety(task.requirement);
+      if (!workingTask.criteria.length) fail('MISSING_REQUIREMENTS', '没有可确认的验收条件。');
+      const safety = recordSafety(workingTask.requirement);
       if (safety.length) fail('UNSAFE_RECORD', `需求正文${safety.join('；')}`);
     }
+    const reqSyncIssue = specRequirementSyncIssue(workingTask);
+    if (reqSyncIssue) fail('SPEC_SYNC_REQUIRED', reqSyncIssue);
     if (gate === 'design') {
-      const requirements = [...task.confirmations].reverse().find(item => item.gate === 'requirements');
-      if (!requirements || requirements.subject !== requirementsSubject(task)) fail('MISSING_REQUIREMENTS', '确认设计前需要当前有效的需求确认。');
-      const fields = designFieldIssues(task);
+      const requirements = [...workingTask.confirmations].reverse().find(item => item.gate === 'requirements');
+      if (!requirements || requirements.subject !== requirementsSubject(workingTask)) fail('MISSING_REQUIREMENTS', '确认设计前需要当前有效的需求确认。');
+      const fields = designFieldIssues(workingTask);
       if (fields.missing.length) fail('MISSING_DESIGN', `设计正文缺少可执行内容：${fields.missing.join('、')}；请补齐后再确认。`);
       if (fields.tradeoffsMissing) warnings.push('设计“取舍”为空；如有备选方案，请补充选择理由。');
-      const safety = recordSafety(task.design);
+      const safety = recordSafety(workingTask.design);
       if (safety.length) fail('UNSAFE_RECORD', `设计正文${safety.join('；')}`);
+      if (specSyncCodeType(workingTask.meta) && workingTask.meta.size === 'standard') {
+        const changed = await changedFiles(root, workingTask.meta.base, undefined, createFlowGitSnapshot(root, workingTask.meta.base, undefined, id));
+        if (!designExemption && workingTask.meta.specSync?.design) {
+          const withoutDesignExempt = buildWorkingTask(normalizeSpecSync(
+            workingTask.meta.specSync.requirements ? { requirements: workingTask.meta.specSync.requirements } : undefined,
+          ));
+          const probe = await designSyncIssues(root, withoutDesignExempt, changed);
+          if (!probe.issues.length) {
+            normalizedSpecSync = withoutDesignExempt.meta.specSync;
+            workingTask = withoutDesignExempt;
+          }
+        }
+        const designSync = await designSyncIssues(root, workingTask, changed);
+        warnings.push(...designSync.warnings);
+        if (designSync.issues.length) fail('DESIGN_SYNC_REQUIRED', designSyncRequiredMessage(designSync.issues, designSync.targets));
+      }
     }
     let checkedForAcceptance: Awaited<ReturnType<typeof evaluateFlow>> | undefined;
     if (gate === 'acceptance') {
-      checkedForAcceptance = await evaluateFlow(root, id, task, {
+      if (specSyncCodeType(workingTask.meta) && workingTask.meta.size === 'standard' && !workingTask.meta.specSync?.design) {
+        const changed = await changedFiles(root, workingTask.meta.base, undefined, createFlowGitSnapshot(root, workingTask.meta.base, undefined, id));
+        const designSync = await designSyncIssues(root, workingTask, changed);
+        if (designSync.issues.length) fail('DESIGN_SYNC_REQUIRED', designSyncRequiredMessage(designSync.issues, designSync.targets));
+      }
+      checkedForAcceptance = await evaluateFlow(root, id, workingTask, {
         allowReported: input.allowReported === true,
         ignoreAcceptance: true,
       });
       if (!checkedForAcceptance.ready) fail('NOT_READY', `技术自检未通过：${checkedForAcceptance.issues.join('；')}`);
     }
     const commit = await currentCommit(root, input.commit);
-    const subject = expectedSubject(task, gate, commit);
+    const subject = expectedSubject(workingTask, gate, commit);
     const object = CONFIRMATION_OBJECTS[gate];
     const at = new Date().toISOString();
     const confirmation: FlowConfirmation = { gate, object, quote: normalizeLine(quote), by, commit, subject, at };
-    const nextConfirmations = [...task.confirmations.filter(item => item.gate !== gate), confirmation];
+    const nextConfirmations = [...workingTask.confirmations.filter(item => item.gate !== gate), confirmation];
     const gateEvent = { at, kind: gate === 'acceptance' ? 'accept' as const : 'confirm' as const, stage: gate };
     const effortOverrides = {
       ...(explicitComplexity ? { explicitComplexity } : {}),
@@ -387,7 +467,7 @@ async function confirmFlowWithRoot(root: string, id: string, gateInput: string, 
         ? { ...entry, status: 'passed' as const, updatedAt: at, completedAt: at, summary: `${by} 已验收（${commit.slice(0, 12)}）`, evidence: { by, commit, subject } }
         : entry);
       const draftNext: FlowTask = {
-        ...task, stages, confirmations: nextConfirmations, updatedAt: at,
+        ...workingTask, stages, confirmations: nextConfirmations, updatedAt: at,
         snapshotStage: '已验收', snapshotStageReason: '交付验收有效。',
       };
       computedMetrics = await recordAndBuildTaskMetrics({
@@ -395,30 +475,30 @@ async function confirmFlowWithRoot(root: string, id: string, gateInput: string, 
         ...effortOverrides, ...(commit !== 'no-git' ? { refCommit: commit } : {}),
       });
       await writeTaskState(root, id, task.stateContent, renderTaskState({ ...draftNext, ...computedMetrics }), draftNext.meta.preExisting);
-    } else if (task.verifications.length === 0) {
+    } else if (workingTask.verifications.length === 0) {
       const summary = `${by} 已确认（${commit.slice(0, 12)}）`;
-      const stages = bumpStageAttempt(task.stages, gate, at).map(entry => entry.id === gate
+      const stages = bumpStageAttempt(workingTask.stages, gate, at).map(entry => entry.id === gate
         ? { ...entry, status: 'passed' as const, updatedAt: at, completedAt: at, summary, evidence: { by, commit, subject } }
         : entry);
       const snapshotStage = gate === 'design' ? '设计已确认' as const : '需求已确认' as const;
       const snapshotStageReason = gate === 'requirements'
         ? (stageRequired({ stages }, 'design')
-          ? (task.design.trim() ? '需求确认有效，等待设计确认。' : '需求确认有效，等待填写设计。')
+          ? (workingTask.design.trim() ? '需求确认有效，等待设计确认。' : '需求确认有效，等待填写设计。')
           : stageRequired({ stages }, 'verify') ? '需求确认有效，等待验证。'
             : stageRequired({ stages }, 'review') ? '需求确认有效，等待完成独立评审。' : '需求确认有效，等待交付验收。')
         : (stageRequired({ stages }, 'verify') ? '设计确认有效，等待验证。' : '设计确认有效，等待交付验收。');
       const draftNext: FlowTask = {
-        ...task, stages, confirmations: nextConfirmations, updatedAt: at, snapshotStage, snapshotStageReason,
+        ...workingTask, stages, confirmations: nextConfirmations, updatedAt: at, snapshotStage, snapshotStageReason,
       };
       computedMetrics = await recordAndBuildTaskMetrics({
         primaryRoot: primary, taskRoot: root, metadata, task: draftNext, now: at, event: gateEvent, ...effortOverrides,
       });
       await writeTaskState(root, id, task.stateContent, renderTaskState({ ...draftNext, ...computedMetrics }), draftNext.meta.preExisting);
     } else {
-      const dirtyMtimes = await snapshotDirtyFileMtimes(root, Date.parse(task.meta.created), Date.parse(at));
+      const dirtyMtimes = await snapshotDirtyFileMtimes(root, Date.parse(workingTask.meta.created), Date.parse(at));
       await appendTaskActivity(primary, id, [...dirtyMtimes, gateEvent]);
       const draft: FlowTask = {
-        ...task, stages: bumpStageAttempt(task.stages, gate, at), confirmations: nextConfirmations, updatedAt: at,
+        ...workingTask, stages: bumpStageAttempt(workingTask.stages, gate, at), confirmations: nextConfirmations, updatedAt: at,
       };
       const persisted = await persistTaskState(root, id, task.stateContent, draft, {
         allowReported: input.allowReported === true, ...effortOverrides,
@@ -429,7 +509,8 @@ async function confirmFlowWithRoot(root: string, id: string, gateInput: string, 
     if (committed.warning) warnings.push(committed.warning);
     return {
       id, gate, confirmed: true, object, by, ...(confirmation.quote ? { quote: confirmation.quote } : {}),
-      commit, subject, path: task.path, statePath: task.statePath,
+      commit, subject, path: workingTask.path, statePath: workingTask.statePath,
+      ...(workingTask.meta.specSync ? { specSync: workingTask.meta.specSync } : {}),
       ...(computedMetrics ? { timing: computedMetrics.timing, effort: computedMetrics.effort } : {}),
       ...(committed.commit ? { recordsCommit: committed.commit } : {}),
       ...(warnings.length ? { warnings } : {}),

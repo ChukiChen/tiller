@@ -156,7 +156,8 @@ requirementRecord = replaceTaskSection(requirementRecord, '业务范围', ['- �
 requirementRecord = replaceTaskSection(requirementRecord, '关键行为', '安装后的命令可完成初始化、任务确认与验证。');
 requirementRecord = replaceTaskSection(requirementRecord, '异常与边界', '失败时返回非零并给出可读错误。');
 writeFileSync(taskRecord, requirementRecord);
-invoke(['confirm', taskId, 'requirements', '--quote', 'Package smoke requirement confirmed']);
+invoke(['confirm', taskId, 'requirements', '--quote', 'Package smoke requirement confirmed',
+  '--no-spec-change', '--spec-reason', '包冒烟夹具不修改全局需求规格']);
 const added = invoke(['case', 'add', taskId, '--module', 'package-smoke', '--kind', 'behavior', '--title', 'Packaged flow works',
   '--expected', 'the packaged test passes its named case',
   '--spec', '.tiller/specs/modules/package-smoke/requirements.md', '--criterion', 'AC-1']);

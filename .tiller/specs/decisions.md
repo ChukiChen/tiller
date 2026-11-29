@@ -315,3 +315,10 @@
 - 决定：采用全 Agent 兼容的「门禁切分 + 活跃时间窗 + 精确 `verify` 耗时」方案在 `state.json` 记录 `timing` 与 `verifications[].durationMs`，不耦合特定宿主 Agent 的私有日志或强制 Hook。写命令记录本机活动流水 `.tiller/local/<id>/activity.jsonl` 与脏文件 `mtime` 快照，结合提交时间按闭环公式 `wallClockMs = activeMs + humanWaitMs + idleMs`、`verifyMs <= activeMs` 切段并按 `byStage` 归属；`check` 严格零写盘。
 - 决定：人工开发基线工时（`effort`）默认按「非编码工程底噪 $H_{\text{eng}}$ +（规格/设计/评审 + 去噪有效逻辑/测试/文档行 + 文件/模块/仓库协同）× 类型系数 × 四档复杂度系数」自动推算（`source: "formula"`），支持在 `.tiller/project.json` 按项目覆盖系数；`start`/`confirm`/`accept` 支持 `--complexity` 与 `--estimate` 人工强制覆盖（`source: "manual"`），人工覆盖后锁定不被后续公式覆写并保留 `formulaMs` 作为校准对照。
 - 决定：`tiller stats` 聚合 `timing`、`effort` 与 `efficiency`（节省工时、执行加速比与周期对比），区分 `manual`/`formula` 数量并静默跳过历史缺失字段任务。新增字段全可选，保持 `version: 2` 与版本 `0.5.0` 不变。
+
+## 2026-11-29 代码任务全局规格与模块主设计同步强门禁
+
+- 决定：4 类代码任务（`feature`/`improvement`/`bugfix`/`migration`，含 `small` 与 `standard`）在 `confirm requirements`、`check`、`accept` 须二选一——关联稳定 `.tiller/specs/...` 或通过 `--no-spec-change --spec-reason "<理由>"` 显式声明不改需求规格；缺失以 `SPEC_SYNC_REQUIRED` 阻断。`start` 仅提示不阻断，避免与「禁默认分支直改 specs、须先 `start` 建 worktree」冲突。
+- 决定：模块以 `requirements.md` 与 `design.md` 为唯一主入口；任务引用模块专题规格 `.tiller/specs/modules/<模块>/<专题>.md` 时，须在同模块主 `requirements.md` 挂链并补摘要，否则以 `SPEC_TOPIC_UNLINKED` 阻断。
+- 决定：`standard` 代码任务在 `confirm design`、`check`、`accept` 须保证对应模块主 `design.md`（无模块引用时为顶层 `.tiller/specs/design.md` 或任意非空模块 `design.md`）存在、非空壳且相对基线已更新，或通过 `--no-design-sync --design-reason "<理由>"` 显式豁免；缺失以 `DESIGN_SYNC_REQUIRED` 阻断。
+- 决定：豁免记录在 `state.json` 可选字段 `specSync` 中，仅在设置时参与需求/设计确认摘要（历史未豁免任务哈希不变，已验收历史任务不追溯阻断）；受管规则明确要求确认前主动披露拟新建/更新的全局 specs/design/cases 清单。版本保持 `0.5.0`。

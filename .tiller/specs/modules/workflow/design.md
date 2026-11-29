@@ -118,3 +118,7 @@ init 在创建目标目录、分支、worktree 或提交前先确认 PATH 上可
 `flow.ts` 的 `referencedSpecPaths` 合并任务 `requirementFile` 与正文“需求来源”标注的 `.tiller/specs/*.md` 路径，避免把普通正文里顺带提到的路径误当验收来源；`specMountIssues` 读取这些文件，只解析行首 `- AC-n: …`，再按同一 `AC-n` 与规范化正文比对 `task.criteria`。缺失路径、未挂载 AC、正文差异和设计中不存在的 AC 引用都形成 `SPEC_OVERFLOW`。
 
 `confirmFlow` 在写入 requirements/design/acceptance 确认前运行该检查并直接失败；`evaluateFlow` 在未命中有效 acceptance 时把同一结果加入 check/accept 阻塞项，已验收任务按 acceptance 证据复核并跳过追溯失败。错误文案列出引用路径，要求先回写 specs（必要时 cases/rules）、提交后由确认人重新确认，不自动修改全局文件。判定保持机械边界：只认路径与 AC-n 正文，需要语义解释的新增约束仍由确认人复核。
+
+## 17. 全局规格与模块设计同步强门禁
+
+详细设计见 [spec-sync-gate-design.md](spec-sync-gate-design.md)。在 `TaskState` 增加可选 `specSync`（`requirements`/`design` 各自记录 `{ exempt: true, reason }`，未设置时不改变历史确认哈希），由 `start` 提示不阻断，在 `confirm`/`check`/`accept` 统一执行三项机械门禁：① 4 类代码任务须挂载稳定 specs 或显式需求豁免（`SPEC_SYNC_REQUIRED`）；② 模块专题 specs 须在同模块主 `requirements.md` 挂链（`SPEC_TOPIC_UNLINKED`）；③ `standard` 代码任务须同步更新对应模块主 `design.md`（非空壳且相对基线有变更）或显式设计豁免（`DESIGN_SYNC_REQUIRED`）。`check` 保持严格只读并修复 `--requirement-file` 跳过未回写提示的盲区，已验收历史任务不追溯阻断。

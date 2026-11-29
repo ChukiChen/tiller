@@ -13,12 +13,13 @@ import {
 } from './task-worktrees.js';
 import {
   CODE_TYPES, COMPLEXITIES, CONFIRMATION_GATES, CONFIRMATION_OBJECTS, DEFAULT_TYPE, EFFORT_SOURCES, FLOW_STAGES,
-  HISTORICAL_TASK_DIRECTORY, RESULTS, STABLE_REQUIREMENT_PREFIX, STAGE_IDS, STAGE_STATUSES, STATE_VERSION,
-  TASK_DIRECTORY, TASK_FILE, TASK_STATE_FILE, TYPES,
+  HISTORICAL_TASK_DIRECTORY, RESULTS, SPEC_SYNC_CODE_TYPES, STABLE_REQUIREMENT_PREFIX, STAGE_IDS, STAGE_STATUSES,
+  STATE_VERSION, TASK_DIRECTORY, TASK_FILE, TASK_STATE_FILE, TYPES,
   type EffortSource, type FlowClosure, type FlowConfirmation, type FlowCriterion, type FlowGate, type FlowMeta,
   type FlowResult, type FlowReview, type FlowReviewFinding, type FlowSize, type FlowStage, type FlowTask,
   type FlowType, type FlowVerification, type RetryStop, type StageEvidence, type StageId, type StageStatus,
-  type TaskComplexity, type TaskEffort, type TaskStage, type TaskStageRecord, type TaskState, type TaskTiming,
+  type TaskComplexity, type TaskEffort, type TaskSpecSync, type TaskSpecSyncExemption, type TaskStage,
+  type TaskStageRecord, type TaskState, type TaskTiming,
 } from './flow-types.js';
 
 export function text(value: unknown, label: string, maximum = 10000): string {
@@ -458,6 +459,7 @@ export function parseTaskState(rawContent: string, id: string): TaskState {
     validateRelativePath(raw.requirementFile);
     requirementFile = raw.requirementFile;
   }
+  const specSync = parseTaskSpecSync(raw.specSync);
   const stages = parseStages(raw.stages);
   const timing = parseTaskTiming(raw.timing);
   const effort = parseTaskEffort(raw.effort);
@@ -483,6 +485,7 @@ export function parseTaskState(rawContent: string, id: string): TaskState {
     ...(slug ? { slug } : {}),
     ...(summary ? { summary } : {}),
     ...(requirementFile ? { requirementFile } : {}),
+    ...(specSync ? { specSync } : {}),
     stages,
     ...(timing ? { timing } : {}),
     ...(effort ? { effort } : {}),
@@ -491,6 +494,50 @@ export function parseTaskState(rawContent: string, id: string): TaskState {
     review,
     closures,
   };
+}
+
+function parseTaskSpecSyncExemption(raw: unknown, label: string): TaskSpecSyncExemption {
+  if (!isObjectRecord(raw) || raw.exempt !== true) {
+    fail('INVALID_FLOW_TASK', `任务状态 specSync.${label} 格式无效。`);
+  }
+  const reason = safeInput(text(raw.reason, `specSync.${label}.reason`, 400), `specSync.${label}.reason`);
+  return { exempt: true, reason };
+}
+
+function parseTaskSpecSync(raw: unknown): TaskSpecSync | undefined {
+  if (raw === undefined) return undefined;
+  if (!isObjectRecord(raw)) fail('INVALID_FLOW_TASK', '任务状态 specSync 格式无效。');
+  const requirements = raw.requirements === undefined ? undefined : parseTaskSpecSyncExemption(raw.requirements, 'requirements');
+  const design = raw.design === undefined ? undefined : parseTaskSpecSyncExemption(raw.design, 'design');
+  return normalizeSpecSync({ ...(requirements ? { requirements } : {}), ...(design ? { design } : {}) });
+}
+
+export function normalizeSpecSync(value?: TaskSpecSync): TaskSpecSync | undefined {
+  if (!value) return undefined;
+  const next: TaskSpecSync = {
+    ...(value.requirements ? { requirements: value.requirements } : {}),
+    ...(value.design ? { design: value.design } : {}),
+  };
+  return Object.keys(next).length ? next : undefined;
+}
+
+export function parseSpecExemptionInput(
+  exempt: boolean | undefined,
+  reason: string | undefined,
+  flagName: string,
+  reasonName: string,
+  label: string,
+): TaskSpecSyncExemption | undefined {
+  if (exempt) {
+    if (reason === undefined) fail('INVALID_FLOW_INPUT', `使用 ${flagName} 时必须同时提供 ${reasonName} "<理由>"。`);
+    return { exempt: true, reason: safeInput(text(reason, label, 400), label) };
+  }
+  if (reason !== undefined) fail('INVALID_FLOW_INPUT', `${reasonName} 必须与 ${flagName} 配合使用。`);
+  return undefined;
+}
+
+export function specSyncCodeType(meta: Pick<FlowMeta, 'type'>): boolean {
+  return SPEC_SYNC_CODE_TYPES.has(meta.type);
 }
 
 function preExistingPath(id: string): string {
@@ -651,6 +698,131 @@ export function specOverflowMessage(issues: string[], references: string[]): str
   return `规格溢出：${issues.join('；')}。请先把新增或变更的行为与 AC-n 回写 ${targets}（必要时同步 \`.tiller/cases/\` 与 \`.tiller/rules/\`），提交后由确认人重新确认 requirements/design，再继续 check/accept；不要在 task.md 保留无法挂载的验收点。`;
 }
 
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&');
+}
+
+function contentMentionsTopicFile(content: string, filename: string, fullPath: string): boolean {
+  if (content.includes(fullPath)) return true;
+  const matcher = new RegExp(`(?:^|[\\s(\`"'\\[/])${escapeRegExp(filename)}(?:$|[\\s)\`"'\\]#,，。；;:：])`, 'mu');
+  return matcher.test(content);
+}
+
+export function specRequirementSyncIssue(task: Pick<FlowTask, 'meta' | 'requirement' | 'design'>): string | null {
+  if (!specSyncCodeType(task.meta)) return null;
+  const references = referencedSpecPaths(task);
+  const exempt = task.meta.specSync?.requirements;
+  if (!references.length && !exempt) {
+    return '代码任务缺少全局需求规格关联或豁免声明：请先在任务 worktree 中新建/补充 `.tiller/specs/...` 并在需求中通过“需求来源”引用（新模块请先建 `.tiller/specs/modules/<模块>/requirements.md`），或在 `confirm requirements` 时使用 `--no-spec-change --spec-reason "<理由>"` 显式说明不改需求 specs 的理由。';
+  }
+  if (references.length && exempt) {
+    return `任务同时引用了全局 specs（${references.map(item => `\`${item}\``).join('、')}）与需求规格豁免声明；请保留真实规格关联或移除冲突声明后重新确认。`;
+  }
+  return null;
+}
+
+export async function specTopicLinkIssues(
+  root: string,
+  task: Pick<FlowTask, 'meta' | 'requirement' | 'design'>,
+): Promise<string[]> {
+  const references = referencedSpecPaths(task);
+  const requirementRefs = new Set(referencedSpecPaths({ meta: task.meta, requirement: task.requirement, design: '' }));
+  const issues: string[] = [];
+  for (const relative of references) {
+    const match = /^\.tiller\/specs\/modules\/([^/]+)\/([^/]+\.md)$/u.exec(relative);
+    if (!match) continue;
+    const [, module, filename] = match;
+    if (filename === 'requirements.md' || filename === 'design.md') continue;
+    const designOnlyTopic = !requirementRefs.has(relative) && filename!.endsWith('-design.md');
+    const mainRelative = `.tiller/specs/modules/${module}/${designOnlyTopic ? 'design.md' : 'requirements.md'}`;
+    const mainLabel = designOnlyTopic ? '模块主设计' : '模块主需求';
+    const content = await readTextIfExists(root, mainRelative);
+    if (content === null) {
+      issues.push(`模块专题规格 \`${relative}\` 缺少${mainLabel}入口 \`${mainRelative}\``);
+      continue;
+    }
+    if (!contentMentionsTopicFile(content, filename!, relative)) {
+      issues.push(`模块专题规格 \`${relative}\` 未在${mainLabel} \`${mainRelative}\` 中挂链（需包含 \`${filename}\` 引用与摘要）`);
+    }
+  }
+  return [...new Set(issues)];
+}
+
+export function specTopicUnlinkedMessage(issues: string[]): string {
+  return `专题规格未挂链：${issues.join('；')}。请先在对应模块主文件中补充摘要与指向该专题文件的链接，再重新确认或自检。`;
+}
+
+export function designSyncTargetModules(task: Pick<FlowTask, 'meta' | 'requirement' | 'design'>): string[] {
+  const modules = new Set<string>();
+  for (const relative of referencedSpecPaths(task)) {
+    const match = /^\.tiller\/specs\/modules\/([^/]+)\//u.exec(relative);
+    if (match) modules.add(match[1]!);
+  }
+  return [...modules].sort();
+}
+
+export async function designSyncIssues(
+  root: string,
+  task: Pick<FlowTask, 'meta' | 'requirement' | 'design'>,
+  changed: string[] | null,
+): Promise<{ issues: string[]; warnings: string[]; targets: string[] }> {
+  if (!specSyncCodeType(task.meta) || task.meta.size !== 'standard') {
+    return { issues: [], warnings: [], targets: [] };
+  }
+  if (task.meta.specSync?.design) {
+    return { issues: [], warnings: [], targets: [] };
+  }
+  const modules = designSyncTargetModules(task);
+  const warnings: string[] = [];
+  if (changed === null) {
+    warnings.push('未检测到可用 Git 基线，模块设计同步检查已降级为校验设计文件存在且非空壳。');
+  }
+  if (modules.length) {
+    const targets = modules.map(module => `.tiller/specs/modules/${module}/design.md`);
+    const issues: string[] = [];
+    for (const relative of targets) {
+      const content = await readTextIfExists(root, relative);
+      if (content === null) {
+        issues.push(`缺少模块主设计 \`${relative}\``);
+        continue;
+      }
+      if (markdownMeaningfulLines(content).length === 0) {
+        issues.push(`模块主设计 \`${relative}\` 仅有标题或占位，缺少可执行设计`);
+        continue;
+      }
+      if (changed !== null && !changed.includes(relative)) {
+        issues.push(`模块主设计 \`${relative}\` 相对任务基线尚未同步更新`);
+      }
+    }
+    return { issues, warnings, targets };
+  }
+  const candidates = changed === null
+    ? ['.tiller/specs/design.md']
+    : [
+        ...changed.filter(relative => /^\.tiller\/specs\/modules\/[^/]+\/design\.md$/u.test(relative)),
+        ...(changed.includes('.tiller/specs/design.md') ? ['.tiller/specs/design.md'] : []),
+      ];
+  for (const relative of candidates) {
+    const content = await readTextIfExists(root, relative);
+    if (content !== null && markdownMeaningfulLines(content).length > 0) {
+      return { issues: [], warnings, targets: [relative] };
+    }
+  }
+  const fallback = '.tiller/specs/design.md';
+  const fallbackContent = await readTextIfExists(root, fallback);
+  const issue = fallbackContent === null
+    ? `缺少顶层设计 \`${fallback}\` 或对应模块主设计`
+    : markdownMeaningfulLines(fallbackContent).length === 0
+      ? `顶层设计 \`${fallback}\` 仅有标题或占位，缺少可执行设计`
+      : `顶层设计 \`${fallback}\`（及各模块主设计）相对任务基线尚未同步更新`;
+  return { issues: [issue], warnings, targets: [fallback] };
+}
+
+export function designSyncRequiredMessage(issues: string[], targets: string[]): string {
+  const hint = targets.length ? targets.map(item => `\`${item}\``).join('、') : '对应模块主 `design.md`';
+  return `模块设计未同步：${issues.join('；')}。请先更新 ${hint}（若另建专题设计请同步在主设计补挂摘要与链接），或在 \`confirm design\` 时使用 \`--no-design-sync --design-reason "<理由>"\` 显式说明不改模块设计的理由。`;
+}
+
 export function parseTask(
   content: string,
   stateContent: string,
@@ -677,6 +849,7 @@ export function parseTask(
     ...(state.slug ? { slug: state.slug } : {}),
     ...(state.summary ? { summary: state.summary } : {}),
     ...(state.requirementFile ? { requirementFile: state.requirementFile } : {}),
+    ...(state.specSync ? { specSync: state.specSync } : {}),
   };
   return {
     meta,
@@ -765,6 +938,7 @@ export function renderTaskState(
     ...(task.meta.slug ? { slug: task.meta.slug } : {}),
     ...(task.meta.summary ? { summary: task.meta.summary } : {}),
     ...(task.meta.requirementFile ? { requirementFile: task.meta.requirementFile } : {}),
+    ...(task.meta.specSync ? { specSync: task.meta.specSync } : {}),
     stages: task.stages,
     ...(task.timing ? { timing: task.timing } : {}),
     ...(task.effort ? { effort: task.effort } : {}),
@@ -1021,6 +1195,7 @@ export function requirementsSubject(task: Pick<FlowTask, 'meta' | 'requirement' 
   return sha(JSON.stringify({
     type: task.meta.type, size: task.meta.size, scope: task.meta.scope,
     requirement: normalizeLine(task.requirement), criteria: task.criteria.map(item => [item.id, normalizeLine(item.text)]),
+    ...(task.meta.specSync?.requirements ? { specSyncRequirements: task.meta.specSync.requirements } : {}),
   }));
 }
 
@@ -1029,7 +1204,11 @@ function confirmationBody(value: string): string {
 }
 
 export function designSubject(task: Pick<FlowTask, 'meta' | 'requirement' | 'criteria' | 'design'>): string {
-  return sha(JSON.stringify({ requirements: requirementsSubject(task), design: confirmationBody(task.design) }));
+  return sha(JSON.stringify({
+    requirements: requirementsSubject(task),
+    design: confirmationBody(task.design),
+    ...(task.meta.specSync?.design ? { specSyncDesign: task.meta.specSync.design } : {}),
+  }));
 }
 
 export function latestVerification(task: Pick<FlowTask, 'verifications'>, criterion: string): FlowVerification | undefined {
