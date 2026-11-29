@@ -110,13 +110,109 @@
 | --- | --- | --- | --- | --- |
 | 需求 | ChukiChen | 2026-11-29T03:23:05.996Z | dfb6b3f1123e | 确认追加需求与设计 |
 | 设计 | ChukiChen | 2026-11-29T03:23:07.298Z | cab673777bab | 确认追加需求与设计 |
+| 交付验收 | ChukiChen | 2026-11-29T03:59:48.220Z | 2a86a7ec8e76 | 确认验收 |
 
 <!-- tiller-confirm:v1 {"gate":"requirements","object":"需求正文（目标、范围与验收条件）","subject":"7aad0e960eaf5e6e6baba9bd958efde9f641a7d96891cf338ed22a5ed8f5528f","commit":"dfb6b3f1123eac955248123f210d6a3d5d4a1dbd","by":"ChukiChen","quote":"确认追加需求与设计","at":"2026-11-29T03:23:05.996Z"} -->
 <!-- tiller-confirm:v1 {"gate":"design","object":"设计正文","subject":"024976ff81270de7993c93ce02c1c88e1294bb9c7cce7792de70bf2cdd7a0757","commit":"cab673777bab02380c426e2a28a3de7fefe6d66c","by":"ChukiChen","quote":"确认追加需求与设计","at":"2026-11-29T03:23:07.298Z"} -->
+<!-- tiller-confirm:v1 {"gate":"acceptance","object":"当前交付（需求、设计、验证与提交）","subject":"7b392c2bbcb406e77f283073fea7c3527a78cc2f88883cbe6b488077e9941f64","commit":"2a86a7ec8e768770ee5853a4249265f6ac3985f1","by":"ChukiChen","quote":"确认验收","at":"2026-11-29T03:59:48.220Z"} -->
 
 ## 验证
 
-尚无验证。
+### run-1
+<!-- tiller-verify:v1 {"command":"node '\u002d\u002dtest-name-pattern=^CASE-368 treeDigest 在 Git 与非 Git 目录保持摘要一致且 O\\(1\\) 调用$' \u002d\u002dtest-reporter=./.tiller/local/verify-L7sIE8/reporter.mjs \u002d\u002dtest-reporter-destination=.tiller/local/verify-L7sIE8/report.jsonl test/git-hotpath-perf.test.mjs","exitCode":0,"tree":"5e1921d471f5d3ec97a9e34cfa2213e9a25b15838e9be06032cc86bd73b72612","commit":"2a86a7ec8e768770ee5853a4249265f6ac3985f1"} -->
+- 条件：AC-1
+- 测试：test/git-hotpath-perf.test.mjs::CASE-368 treeDigest 在 Git 与非 Git 目录保持摘要一致且 O(1) 调用
+- 用例：CASE-368
+- 结果：passed
+- 来源：executed
+- 核实：已核实
+- 日志：.tiller/local/20261129-git-hotpath-perf/logs/run-6.log
+- 提交：2a86a7ec8e76
+- 时间：2026-11-29T03:50:58.419Z
+
+### run-2
+<!-- tiller-verify:v1 {"command":"node '\u002d\u002dtest-name-pattern=^CASE-369 caseChangedSinceBase 按变更剪枝并批量读取基线用例文件$' \u002d\u002dtest-reporter=./.tiller/local/verify-D3rsDr/reporter.mjs \u002d\u002dtest-reporter-destination=.tiller/local/verify-D3rsDr/report.jsonl test/git-hotpath-perf.test.mjs","exitCode":0,"tree":"5e1921d471f5d3ec97a9e34cfa2213e9a25b15838e9be06032cc86bd73b72612","commit":"2a86a7ec8e768770ee5853a4249265f6ac3985f1"} -->
+- 条件：AC-2
+- 测试：test/git-hotpath-perf.test.mjs::CASE-369 caseChangedSinceBase 按变更剪枝并批量读取基线用例文件
+- 用例：CASE-369
+- 结果：passed
+- 来源：executed
+- 核实：已核实
+- 日志：.tiller/local/20261129-git-hotpath-perf/logs/run-7.log
+- 提交：2a86a7ec8e76
+- 时间：2026-11-29T03:51:11.881Z
+
+### run-3
+<!-- tiller-verify:v1 {"command":"node '\u002d\u002dtest-name-pattern=^CASE-370 acceptFlow 单次自检且 evaluateFlow 复用纯串行只读 Git 快照$' \u002d\u002dtest-reporter=./.tiller/local/verify-dgXQlu/reporter.mjs \u002d\u002dtest-reporter-destination=.tiller/local/verify-dgXQlu/report.jsonl test/git-hotpath-perf.test.mjs","exitCode":0,"tree":"5e1921d471f5d3ec97a9e34cfa2213e9a25b15838e9be06032cc86bd73b72612","commit":"2a86a7ec8e768770ee5853a4249265f6ac3985f1"} -->
+- 条件：AC-3
+- 测试：test/git-hotpath-perf.test.mjs::CASE-370 acceptFlow 单次自检且 evaluateFlow 复用纯串行只读 Git 快照
+- 用例：CASE-370
+- 结果：passed
+- 来源：executed
+- 核实：已核实
+- 日志：.tiller/local/20261129-git-hotpath-perf/logs/run-8.log
+- 提交：2a86a7ec8e76
+- 时间：2026-11-29T03:51:22.414Z
+
+### run-4
+<!-- tiller-verify:v1 {"command":"node '\u002d\u002dtest-name-pattern=^CASE-371 入口热路径削减重复 git 调用并保持多仓与 worktree 边界语义$' \u002d\u002dtest-reporter=./.tiller/local/verify-s92IdN/reporter.mjs \u002d\u002dtest-reporter-destination=.tiller/local/verify-s92IdN/report.jsonl test/git-hotpath-perf.test.mjs","exitCode":0,"tree":"5e1921d471f5d3ec97a9e34cfa2213e9a25b15838e9be06032cc86bd73b72612","commit":"2a86a7ec8e768770ee5853a4249265f6ac3985f1"} -->
+- 条件：AC-4
+- 测试：test/git-hotpath-perf.test.mjs::CASE-371 入口热路径削减重复 git 调用并保持多仓与 worktree 边界语义
+- 用例：CASE-371
+- 结果：passed
+- 来源：executed
+- 核实：已核实
+- 日志：.tiller/local/20261129-git-hotpath-perf/logs/run-9.log
+- 提交：2a86a7ec8e76
+- 时间：2026-11-29T03:51:35.198Z
+
+### run-5
+<!-- tiller-verify:v1 {"command":"node '\u002d\u002dtest-name-pattern=^CASE-372 纯串行热路径优化在无并发改动下保持稳定提速与全套无回归$' \u002d\u002dtest-reporter=./.tiller/local/verify-Osvvry/reporter.mjs \u002d\u002dtest-reporter-destination=.tiller/local/verify-Osvvry/report.jsonl test/git-hotpath-perf.test.mjs","exitCode":0,"tree":"5e1921d471f5d3ec97a9e34cfa2213e9a25b15838e9be06032cc86bd73b72612","commit":"2a86a7ec8e768770ee5853a4249265f6ac3985f1"} -->
+- 条件：AC-5
+- 测试：test/git-hotpath-perf.test.mjs::CASE-372 纯串行热路径优化在无并发改动下保持稳定提速与全套无回归
+- 用例：CASE-372
+- 结果：passed
+- 来源：executed
+- 核实：已核实
+- 日志：.tiller/local/20261129-git-hotpath-perf/logs/run-10.log
+- 提交：2a86a7ec8e76
+- 时间：2026-11-29T03:51:44.562Z
+
+### run-6
+<!-- tiller-verify:v1 {"command":"node '\u002d\u002dtest-name-pattern=^CASE-373 pr 与 branch-cleanup 消除重复串行 git 且 cli\\.ts 按子命令懒加载$' \u002d\u002dtest-reporter=./.tiller/local/verify-LSwnkP/reporter.mjs \u002d\u002dtest-reporter-destination=.tiller/local/verify-LSwnkP/report.jsonl test/git-hotpath-perf.test.mjs","exitCode":0,"tree":"5e1921d471f5d3ec97a9e34cfa2213e9a25b15838e9be06032cc86bd73b72612","commit":"2a86a7ec8e768770ee5853a4249265f6ac3985f1"} -->
+- 条件：AC-6
+- 测试：test/git-hotpath-perf.test.mjs::CASE-373 pr 与 branch-cleanup 消除重复串行 git 且 cli.ts 按子命令懒加载
+- 用例：CASE-373
+- 结果：passed
+- 来源：executed
+- 核实：已核实
+- 日志：.tiller/local/20261129-git-hotpath-perf/logs/run-11.log
+- 提交：2a86a7ec8e76
+- 时间：2026-11-29T03:51:56.245Z
+
+### run-7
+<!-- tiller-verify:v1 {"command":"node '\u002d\u002dtest-name-pattern=^CASE-374 测试辅助层通过常驻单子进程 CLI 桥与夹具模板复用加速且保持隔离$' \u002d\u002dtest-reporter=./.tiller/local/verify-NUYCbh/reporter.mjs \u002d\u002dtest-reporter-destination=.tiller/local/verify-NUYCbh/report.jsonl test/git-hotpath-perf.test.mjs","exitCode":0,"tree":"5e1921d471f5d3ec97a9e34cfa2213e9a25b15838e9be06032cc86bd73b72612","commit":"2a86a7ec8e768770ee5853a4249265f6ac3985f1"} -->
+- 条件：AC-7
+- 测试：test/git-hotpath-perf.test.mjs::CASE-374 测试辅助层通过常驻单子进程 CLI 桥与夹具模板复用加速且保持隔离
+- 用例：CASE-374
+- 结果：passed
+- 来源：executed
+- 核实：已核实
+- 日志：.tiller/local/20261129-git-hotpath-perf/logs/run-12.log
+- 提交：2a86a7ec8e76
+- 时间：2026-11-29T03:52:09.018Z
+
+### run-8
+<!-- tiller-verify:v1 {"command":"node '\u002d\u002dtest-name-pattern=^CASE-375 全阶段纯串行热路径与测试层优化在默认并发度下无回归通过$' \u002d\u002dtest-reporter=./.tiller/local/verify-VFli6P/reporter.mjs \u002d\u002dtest-reporter-destination=.tiller/local/verify-VFli6P/report.jsonl test/git-hotpath-perf.test.mjs","exitCode":0,"tree":"5e1921d471f5d3ec97a9e34cfa2213e9a25b15838e9be06032cc86bd73b72612","commit":"2a86a7ec8e768770ee5853a4249265f6ac3985f1"} -->
+- 条件：AC-8
+- 测试：test/git-hotpath-perf.test.mjs::CASE-375 全阶段纯串行热路径与测试层优化在默认并发度下无回归通过
+- 用例：CASE-375
+- 结果：passed
+- 来源：executed
+- 核实：已核实
+- 日志：.tiller/local/20261129-git-hotpath-perf/logs/run-13.log
+- 提交：2a86a7ec8e76
+- 时间：2026-11-29T03:52:21.703Z
 
 ## 自检
 
