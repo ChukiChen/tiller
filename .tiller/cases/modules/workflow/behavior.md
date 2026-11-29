@@ -2928,3 +2928,51 @@ confirm/verify/accept 等状态更新只更新 management worktree 的 state.jso
 ### 预期结果
 
 从业务仓 worktree 及其子目录执行 resolveTaskCheckout 与任务命令均解析到 management worktree，即使业务仓存在残留任务目录或缺少 worktrees.json 也不误判
+
+## CASE-384 verify 记录精确 durationMs 且 state.json 自动维护闭环 timing
+
+- 类型：behavior
+- 优先级：high
+- 模块：workflow
+- 关联 AC：AC-1
+- 需求：`.tiller/specs/modules/workflow/ai-efficiency-metrics.md`
+
+### 前置条件
+
+- 已创建并确认需求与设计的任务工作树
+
+### 步骤
+
+1. 执行 verify 并构造含人工门禁等待与超阈闲置的时间序列
+
+### 输入
+
+- 含门禁等待、长闲置与 verify 精确区间的任务事件
+
+### 预期结果
+
+verifications 记录非负整数 durationMs，state.json timing 满足 wallClockMs = activeMs + humanWaitMs + idleMs 且 verifyMs <= activeMs，门禁等待与长闲置不计入 activeMs 且 byStage 准确分布
+
+## CASE-385 多维度人工基线自动计算与 complexity/estimate 人工强制覆盖
+
+- 类型：behavior
+- 优先级：high
+- 模块：workflow
+- 关联 AC：AC-2
+- 需求：`.tiller/specs/modules/workflow/ai-efficiency-metrics.md`
+
+### 前置条件
+
+- 任务工作树存在不同类型、复杂度或工程系数配置
+
+### 步骤
+
+1. 分别以默认公式、project.json 覆盖系数与 --estimate/--complexity 推进任务
+
+### 输入
+
+- 标准 feature、高难 bugfix、research 及 --estimate 覆盖参数
+
+### 预期结果
+
+默认按非编码底噪与去噪多维模型计算 effort（source=formula，支持 project.json 覆盖系数）；传 --complexity 与 --estimate 后置 source=manual、保留 formulaMs 且后续写命令不覆写

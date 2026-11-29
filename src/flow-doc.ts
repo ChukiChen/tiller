@@ -12,13 +12,13 @@ import {
   taskLocalRoot, taskManagementWorktreePath, taskRecoveryRecordPath, taskRecoveryStatePath,
 } from './task-worktrees.js';
 import {
-  CODE_TYPES, CONFIRMATION_GATES, CONFIRMATION_OBJECTS, DEFAULT_TYPE, FLOW_STAGES, HISTORICAL_TASK_DIRECTORY,
-  RESULTS, STABLE_REQUIREMENT_PREFIX, STAGE_IDS, STAGE_STATUSES, STATE_VERSION, TASK_DIRECTORY, TASK_FILE,
-  TASK_STATE_FILE, TYPES,
-  type FlowClosure, type FlowConfirmation, type FlowCriterion, type FlowGate, type FlowMeta, type FlowResult,
-  type FlowReview, type FlowReviewFinding, type FlowSize, type FlowStage, type FlowTask, type FlowType,
-  type FlowVerification, type RetryStop, type StageEvidence, type StageId, type StageStatus, type TaskStage,
-  type TaskStageRecord, type TaskState,
+  CODE_TYPES, COMPLEXITIES, CONFIRMATION_GATES, CONFIRMATION_OBJECTS, DEFAULT_TYPE, EFFORT_SOURCES, FLOW_STAGES,
+  HISTORICAL_TASK_DIRECTORY, RESULTS, STABLE_REQUIREMENT_PREFIX, STAGE_IDS, STAGE_STATUSES, STATE_VERSION,
+  TASK_DIRECTORY, TASK_FILE, TASK_STATE_FILE, TYPES,
+  type EffortSource, type FlowClosure, type FlowConfirmation, type FlowCriterion, type FlowGate, type FlowMeta,
+  type FlowResult, type FlowReview, type FlowReviewFinding, type FlowSize, type FlowStage, type FlowTask,
+  type FlowType, type FlowVerification, type RetryStop, type StageEvidence, type StageId, type StageStatus,
+  type TaskComplexity, type TaskEffort, type TaskStage, type TaskStageRecord, type TaskState, type TaskTiming,
 } from './flow-types.js';
 
 export function text(value: unknown, label: string, maximum = 10000): string {
@@ -263,7 +263,7 @@ function parseVerificationsArray(raw: unknown): FlowVerification[] {
   const result: FlowVerification[] = [];
   for (const item of raw) {
     if (!isObjectRecord(item)) fail('INVALID_FLOW_TASK', '验证记录格式无效。');
-    const { id, criterion, test, command, result: outcome, cases, exitCode, commit, at, tree, source, evidence, reason, expectFail, baseline, log } = item;
+    const { id, criterion, test, command, result: outcome, cases, exitCode, commit, at, tree, source, evidence, reason, expectFail, baseline, log, durationMs } = item;
     if (typeof id !== 'string' || !/^run-\d+$/u.test(id)
       || typeof criterion !== 'string' || !/^AC-\d+$/u.test(criterion)
       || typeof test !== 'string' || !test.trim()
@@ -282,11 +282,15 @@ function parseVerificationsArray(raw: unknown): FlowVerification[] {
     if (expectFail !== undefined && typeof expectFail !== 'boolean') fail('INVALID_FLOW_TASK', '验证记录 expectFail 无效。');
     if (baseline !== undefined && (typeof baseline !== 'string' || !validCommit(baseline))) fail('INVALID_FLOW_TASK', '验证记录 baseline 无效。');
     if (log !== undefined && typeof log !== 'string') fail('INVALID_FLOW_TASK', '验证记录 log 路径无效。');
+    if (durationMs !== undefined && (typeof durationMs !== 'number' || !Number.isInteger(durationMs) || durationMs < 0)) {
+      fail('INVALID_FLOW_TASK', '验证记录 durationMs 必须是非负整数。');
+    }
     result.push({
       id, criterion, test, command, result: outcome as FlowResult, cases: cases as string[],
       exitCode: exitCode as number | null, commit, at, tree, source, evidence,
       ...(reason ? { reason } : {}), ...(expectFail ? { expectFail } : {}),
       ...(baseline ? { baseline } : {}), ...(log ? { log } : {}),
+      ...(durationMs !== undefined ? { durationMs } : {}),
     });
   }
   return result;
@@ -316,6 +320,72 @@ function parseReviewValue(raw: unknown): FlowReview | null {
     });
   }
   return { by, at, findings };
+}
+
+function parseTaskTiming(raw: unknown): TaskTiming | undefined {
+  if (raw === undefined) return undefined;
+  if (!isObjectRecord(raw)) fail('INVALID_FLOW_TASK', '任务状态 timing 格式无效。');
+  if (raw.mode !== 'estimated') fail('INVALID_FLOW_TASK', '任务状态 timing.mode 无效。');
+  const intField = (key: string, min = 0): number => {
+    const value = raw[key];
+    if (typeof value !== 'number' || !Number.isInteger(value) || value < min) {
+      fail('INVALID_FLOW_TASK', `任务状态 timing.${key} 必须是 >= ${min} 的整数。`);
+    }
+    return value;
+  };
+  const idleGapMs = intField('idleGapMs', 1000);
+  const wallClockMs = intField('wallClockMs', 0);
+  const activeMs = intField('activeMs', 0);
+  const verifyMs = intField('verifyMs', 0);
+  const humanWaitMs = intField('humanWaitMs', 0);
+  const idleMs = intField('idleMs', 0);
+  const samples = intField('samples', 0);
+  if (!isObjectRecord(raw.byStage)) fail('INVALID_FLOW_TASK', '任务状态 timing.byStage 必须是对象。');
+  const byStage: Partial<Record<StageId, number>> = {};
+  for (const [key, value] of Object.entries(raw.byStage)) {
+    if (!STAGE_IDS.includes(key as StageId)) fail('INVALID_FLOW_TASK', `任务状态 timing.byStage 包含未知环节：${key}`);
+    if (typeof value !== 'number' || !Number.isInteger(value) || value < 0) {
+      fail('INVALID_FLOW_TASK', `任务状态 timing.byStage.${key} 必须是非负整数。`);
+    }
+    byStage[key as StageId] = value;
+  }
+  return { mode: 'estimated', idleGapMs, wallClockMs, activeMs, verifyMs, humanWaitMs, idleMs, byStage, samples };
+}
+
+function parseTaskEffort(raw: unknown): TaskEffort | undefined {
+  if (raw === undefined) return undefined;
+  if (!isObjectRecord(raw)) fail('INVALID_FLOW_TASK', '任务状态 effort 格式无效。');
+  const intField = (key: string): number => {
+    const value = raw[key];
+    if (typeof value !== 'number' || !Number.isInteger(value) || value <= 0) {
+      fail('INVALID_FLOW_TASK', `任务状态 effort.${key} 必须是正整数毫秒。`);
+    }
+    return value;
+  };
+  const humanEstimateMs = intField('humanEstimateMs');
+  const formulaMs = intField('formulaMs');
+  if (typeof raw.source !== 'string' || !EFFORT_SOURCES.includes(raw.source as EffortSource)) {
+    fail('INVALID_FLOW_TASK', '任务状态 effort.source 无效。');
+  }
+  if (typeof raw.complexity !== 'string' || !COMPLEXITIES.includes(raw.complexity as TaskComplexity)) {
+    fail('INVALID_FLOW_TASK', '任务状态 effort.complexity 无效。');
+  }
+  if (raw.complexitySource !== 'auto' && raw.complexitySource !== 'manual') {
+    fail('INVALID_FLOW_TASK', '任务状态 effort.complexitySource 无效。');
+  }
+  const by = raw.by === undefined ? undefined : text(raw.by, '工时评估人', 200);
+  const basis = text(raw.basis, '工时估算依据', 1000);
+  const updatedAt = parseIsoTimestamp(raw.updatedAt, 'effort.updatedAt');
+  return {
+    humanEstimateMs,
+    formulaMs,
+    source: raw.source as EffortSource,
+    complexity: raw.complexity as TaskComplexity,
+    complexitySource: raw.complexitySource,
+    ...(by ? { by } : {}),
+    basis,
+    updatedAt,
+  };
 }
 
 function parseClosuresArray(raw: unknown): FlowClosure[] {
@@ -389,6 +459,8 @@ export function parseTaskState(rawContent: string, id: string): TaskState {
     requirementFile = raw.requirementFile;
   }
   const stages = parseStages(raw.stages);
+  const timing = parseTaskTiming(raw.timing);
+  const effort = parseTaskEffort(raw.effort);
   const confirmations = parseConfirmationsArray(raw.confirmations ?? []);
   const verifications = parseVerificationsArray(raw.verifications ?? []);
   const review = parseReviewValue(raw.review);
@@ -412,6 +484,8 @@ export function parseTaskState(rawContent: string, id: string): TaskState {
     ...(summary ? { summary } : {}),
     ...(requirementFile ? { requirementFile } : {}),
     stages,
+    ...(timing ? { timing } : {}),
+    ...(effort ? { effort } : {}),
     confirmations,
     verifications,
     review,
@@ -611,6 +685,8 @@ export function parseTask(
     design: sectionBody(content, '设计'),
     criteria: parseCriteria(content, requirement),
     stages: state.stages,
+    ...(state.timing ? { timing: state.timing } : {}),
+    ...(state.effort ? { effort: state.effort } : {}),
     confirmations: state.confirmations,
     verifications: state.verifications,
     closures: state.closures,
@@ -669,7 +745,7 @@ export function renderTaskDocument(task: Pick<FlowTask, 'title' | 'requirement' 
 export function renderTaskState(
   task: Pick<
     FlowTask,
-    'meta' | 'title' | 'stages' | 'confirmations' | 'verifications' | 'review' | 'closures' | 'updatedAt' | 'snapshotStage' | 'snapshotStageReason'
+    'meta' | 'title' | 'stages' | 'timing' | 'effort' | 'confirmations' | 'verifications' | 'review' | 'closures' | 'updatedAt' | 'snapshotStage' | 'snapshotStageReason'
   >,
 ): string {
   const state: TaskState = {
@@ -690,6 +766,8 @@ export function renderTaskState(
     ...(task.meta.summary ? { summary: task.meta.summary } : {}),
     ...(task.meta.requirementFile ? { requirementFile: task.meta.requirementFile } : {}),
     stages: task.stages,
+    ...(task.timing ? { timing: task.timing } : {}),
+    ...(task.effort ? { effort: task.effort } : {}),
     confirmations: task.confirmations,
     verifications: task.verifications,
     review: task.review,

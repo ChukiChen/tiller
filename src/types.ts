@@ -6,6 +6,17 @@ export interface VerifyConfig {
   prepare?: string[];
 }
 
+export interface ProjectTimingConfig {
+  idleGapMs?: number;
+}
+
+export interface ProjectEffortConfig {
+  dayHours?: number;
+  typeMultipliers?: Record<string, number>;
+  complexityMultipliers?: Partial<Record<'low' | 'medium' | 'high' | 'very-high', number>>;
+  engineeringBaseHours?: Record<string, Partial<Record<'low' | 'medium' | 'high' | 'very-high', number>>>;
+}
+
 /** One business repository inside a management workspace. `verify` overrides root defaults field by field. */
 export interface RepositoryRecord {
   id: string;
@@ -22,6 +33,8 @@ export interface ProjectMetadata {
   createdAt: string;
   platform?: ProjectPlatform;
   verify?: VerifyConfig;
+  timing?: ProjectTimingConfig;
+  effort?: ProjectEffortConfig;
   initBaseline?: InitBaseline;
 }
 

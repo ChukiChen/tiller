@@ -309,3 +309,9 @@
 
 - 决定：`workspace` 多仓库模式下，任务记录（`.tiller/task/<id>/task.md` 与 `state.json`）仅在统一管理仓 worktree（`management`）创建与维护；`start` 移除向业务仓 worktree 复制任务目录的 `syncTaskRecordsToWorktrees`，`writeTaskState` 仅刷新管理仓 worktree 及已存在副本的 primary，绝不写入业务仓 worktree。
 - `resolveTaskCheckout` 在命中任务 worktree 或 `worktrees/` 容器子路径时，优先定位含 `.tiller/project.json` 的管理仓 worktree（即使业务仓存在残留 `.tiller/task/<id>/` 或缺失 `worktrees.json`），避免将业务仓误判为任务根。`worktrees.json` 继续登记全部仓库 worktree 路径以支撑隔离开发与 `close` 统一拆树。
+
+## 2026-11-29 state.json 执行耗时、人工基线工时与效能统计
+
+- 决定：采用全 Agent 兼容的「门禁切分 + 活跃时间窗 + 精确 `verify` 耗时」方案在 `state.json` 记录 `timing` 与 `verifications[].durationMs`，不耦合特定宿主 Agent 的私有日志或强制 Hook。写命令记录本机活动流水 `.tiller/local/<id>/activity.jsonl` 与脏文件 `mtime` 快照，结合提交时间按闭环公式 `wallClockMs = activeMs + humanWaitMs + idleMs`、`verifyMs <= activeMs` 切段并按 `byStage` 归属；`check` 严格零写盘。
+- 决定：人工开发基线工时（`effort`）默认按「非编码工程底噪 $H_{\text{eng}}$ +（规格/设计/评审 + 去噪有效逻辑/测试/文档行 + 文件/模块/仓库协同）× 类型系数 × 四档复杂度系数」自动推算（`source: "formula"`），支持在 `.tiller/project.json` 按项目覆盖系数；`start`/`confirm`/`accept` 支持 `--complexity` 与 `--estimate` 人工强制覆盖（`source: "manual"`），人工覆盖后锁定不被后续公式覆写并保留 `formulaMs` 作为校准对照。
+- 决定：`tiller stats` 聚合 `timing`、`effort` 与 `efficiency`（节省工时、执行加速比与周期对比），区分 `manual`/`formula` 数量并静默跳过历史缺失字段任务。新增字段全可选，保持 `version: 2` 与版本 `0.5.0` 不变。

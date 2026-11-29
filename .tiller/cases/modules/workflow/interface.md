@@ -1701,3 +1701,51 @@ runGit 统一设置 LC_ALL 与 GIT_TERMINAL_PROMPT=0，TillerError 保留 code/s
 ### 预期结果
 
 扫描跳过无 state.json 历史目录并计入 skippedLegacy；显式操作旧任务报 LEGACY_TASK_UNSUPPORTED；stats 准确输出分布与 stageHealth
+
+## CASE-386 check 严格只读且向后兼容历史 state.json 并满足记录安全
+
+- 类型：interface
+- 优先级：high
+- 模块：workflow
+- 关联 AC：AC-3
+- 需求：`.tiller/specs/modules/workflow/ai-efficiency-metrics.md`
+
+### 前置条件
+
+- 存在历史 version 2 state.json 及含 timing/effort 的新任务
+
+### 步骤
+
+1. 对历史任务与当前任务执行解析与只读 check
+
+### 输入
+
+- 缺失新字段的 state.json 与完整新任务目录
+
+### 预期结果
+
+check 不改写 task.md、state.json、工作区或本机流水；无 timing/effort/durationMs 的历史 version 2 state.json 正常读取；输出满足 recordSafety 无本机绝对路径或敏感信息
+
+## CASE-387 tiller stats 汇总耗时、人工基线、节省工时与执行加速比
+
+- 类型：interface
+- 优先级：high
+- 模块：workflow
+- 关联 AC：AC-4
+- 需求：`.tiller/specs/modules/workflow/ai-efficiency-metrics.md`
+
+### 前置条件
+
+- 工程同时存在含 timing/effort（含 manual 与 formula）及历史无该字段的任务
+
+### 步骤
+
+1. 运行 tiller stats --json 检查总览与单任务摘要
+
+### 输入
+
+- 混合历史任务、formula 任务与 manual 覆盖任务的工程
+
+### 预期结果
+
+stats 正确输出 timing、effort 与 efficiency 聚合指标，区分 manual 与 formula 数量，历史缺失任务不污染均值
