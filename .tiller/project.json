@@ -11,7 +11,7 @@
   },
   "repositories": [],
   "managedFiles": {
-    "AGENTS.md": "baccea2036126a3365b05893ea2bf67413dc0f286117e957ea958d0f509fa391",
+    "AGENTS.md": "c23c1f2ec37debf76d024e672b3bab29a67bd66b543c95cf4c04b21cb515fb35",
     ".gitignore": "be3b4c440af6f29b4dd5418e67a251ea1afb32edb5d7b81aaa9957998de7eba9",
     ".tiller/index.md": "ed9398a2d96d9e3226fded02db7c8efe2ea649a823d704d9cb593bc769525f7a",
     ".tiller/rules/index.md": "6bf17c95cf0a5b061601ad8b7534edc71d0e9bed208c65400325f9eb018a1c13",
@@ -19,7 +19,7 @@
     ".tiller/rules/activities/requirements.md": "a1842f9e48bd7d5b66eb91ea12f5296d7e02937fd35924e8367cda80d195002b",
     ".tiller/rules/activities/design.md": "093e38a3e2f8b1b5bbcc833955e7900205829585d88422c3d5680c391bfe4483",
     ".tiller/rules/activities/implementation.md": "10e4e1e6692243fe2facd80829ee1fd5a13a1128ff70276b26789227f8593e45",
-    ".tiller/rules/activities/delivery.md": "dedc9b4a298ff7748e9a09a0cc723838498793023b1b87b2ea4f75e32b374612",
+    ".tiller/rules/activities/delivery.md": "1878147fed71ea79c0e5b9515d4e32b51c0fe6b8dfaeab45de65a24a5abb6db9",
     ".tiller/rules/quality/documents.md": "b3368483a9ca6c2a45ff142b6fa37455ade64dca17f004a195f6c01748ffc74b",
     ".tiller/rules/quality/code.md": "d316f24ed06a13194ab03aa1b2a3beedda23d92a1a04c3b6587954e0c3e09b82",
     ".tiller/rules/quality/verification.md": "855bef190198e0bb73ad88a66a308b7020c97f2e3702d50da732f650c1d91638",

@@ -1749,3 +1749,51 @@ check 不改写 task.md、state.json、工作区或本机流水；无 timing/eff
 ### 预期结果
 
 stats 正确输出 timing、effort 与 efficiency 聚合指标，区分 manual 与 formula 数量，历史缺失任务不污染均值
+
+## CASE-388 check 与 inspectFlow 回显 timing 与 effort 且保持只读与历史兼容
+
+- 类型：interface
+- 优先级：high
+- 模块：workflow
+- 关联 AC：AC-1
+- 需求：`.tiller/specs/modules/workflow/acceptance-effort-prompt.md`
+
+### 前置条件
+
+- 存在含 timing/effort 的新任务及无该字段的历史 version 2 任务
+
+### 步骤
+
+1. 对新任务与历史任务执行 tiller check 并核对返回字段与文件未变动
+
+### 输入
+
+- 新任务与历史任务的 state.json
+
+### 预期结果
+
+check 输出包含 state.json 已有的 timing 与 effort，历史缺失字段时省略，且不修改 task.md、state.json、工作区或本机流水
+
+## CASE-389 交付规则与入口指引明确验收顺带汇报 timing 与 effort 且不超字符预算
+
+- 类型：interface
+- 优先级：high
+- 模块：workflow
+- 关联 AC：AC-2
+- 需求：`.tiller/specs/modules/workflow/acceptance-effort-prompt.md`
+
+### 前置条件
+
+- 工程包含分发 resources 与受管镜像文件
+
+### 步骤
+
+1. 校验 delivery.md、entry.md、镜像内容、project.json 受管摘要与必读字符总预算
+
+### 输入
+
+- 仓库受管资源与 project.json
+
+### 预期结果
+
+delivery.md、entry.md、镜像文件与 project.json 摘要一致，明确验收汇报附 timing/effort 与可选 --estimate/--complexity 覆盖，必读受管文档不超过 8000 字符
