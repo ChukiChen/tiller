@@ -52,20 +52,37 @@
 
 ### 方案
 
-<!-- 写关键做法、接口与数据流；引用已有规格，不复制全文。 -->
+详细接口与边界见 `.tiller/specs/modules/workflow/spec-sync-gate-design.md`（并已汇总回 `.tiller/specs/modules/workflow/design.md` 第 17 节）：
+
+1. **状态模型扩展（`src/flow-types.ts`、`src/flow-doc.ts`）**：`FlowMeta` 与 `TaskState` 增加可选 `specSync?: { requirements?: { exempt: true; reason: string }; design?: { exempt: true; reason: string } }`；`requirementsSubject` 与 `designSubject` 仅在对应豁免存在时纳入哈希，保证历史未豁免任务确认摘要不变，而豁免增删改立即使对应确认失效。
+2. **CLI 参数（`src/cli.ts`、`src/flow.ts`）**：`start` 与 `confirm requirements` 支持 `--no-spec-change --spec-reason "<理由>"`；`start` 与 `confirm design` 支持 `--no-design-sync --design-reason "<理由>"`。成对必填且受 `safeInput`/`recordSafety` 约束；`start` 未挂 specs 且未豁免时不阻断，仅输出提示。
+3. **三项强门禁（`src/flow-doc.ts`、`src/flow.ts`、`src/flow-check.ts`）**：
+   - `SPEC_SYNC_REQUIRED`：4 类代码任务（`feature`/`improvement`/`bugfix`/`migration`）在 `confirm requirements`/`check`/`accept` 须引用 `.tiller/specs/...` 或具备需求豁免；
+   - `SPEC_TOPIC_UNLINKED`：引用 `.tiller/specs/modules/<模块>/<专题>.md`（非 `requirements.md`/`design.md`）时，在 `confirm requirements`/`check`/`accept` 强校验同模块主 `requirements.md` 存在且已引用该专题文件；
+   - `DESIGN_SYNC_REQUIRED`：`standard` 代码任务在 `confirm design`/`check`/`accept` 强校验对应模块主 `design.md`（无模块引用时为顶层 `.tiller/specs/design.md` 或任意非空模块 `design.md`）存在、非空壳且相对基线已更新，或具备设计豁免。
+4. **只读检查与受管规则同步**：`check` 零写盘并修正 `--requirement-file` 静默跳过 `writebackWarning` 的盲区；受管 `resources/` 与本仓 `.tiller/`、`AGENTS.md` 明确要求确认前主动披露拟新建/更新的全局 specs/design/cases 清单及专题挂链约定，保持必读字符 `<= 8000` 与版本 `0.5.0`。
 
 ### 失败处理
 
-<!-- 写失败、回滚与恢复方式。 -->
+- 豁免开关与理由不成对、理由空白/超长/含敏感信息或与 specs 引用冲突时，在写盘前以 `INVALID_FLOW_INPUT` / `UNSAFE_RECORD` 拒绝。
+- 三项门禁失败均在写入确认与提交前阻断，保留现有状态并输出具体缺失文件、主文件补链或豁免命令指引。
+- 无 Git 基线导致 `changedFiles` 不可用时，模块 `design.md` 门禁降级为校验文件存在且非空壳（或已豁免）并保留提示。
+- 已验收历史任务跳过三项新门禁，按 acceptance 证据复核。
 
 ### 取舍
 
-<!-- 写备选方案与选择理由；没有备选时说明原因。 -->
+- 选择卡在 `confirm`/`check`/`accept` 而非 `start`，避免与“禁默认分支直改 specs、须先 `start` 建 worktree 再补 specs”冲突。
+- 选择「挂载/同步 或 显式理由豁免」而非一刀切强改 specs，兼顾全局事实完整与纯 bugfix/重构体验，同时由确认人审核豁免理由。
+- 模块归属语义判断交由规则层（AI 检索披露 + 人工确认），CLI 仅执行确定性的路径、挂链、AC 与变更校验，不猜测源码路径与模块名映射。
 
 ### 影响与风险
 
-<!-- 写受影响范围、兼容性和风险缓解。 -->
+- 既有测试夹具与 `scripts/package-smoke.mjs` 中使用 `start --requirement` 的非规格测试需补齐夹具规格挂载或显式测试豁免理由，不删除、跳过或弱化原断言。
+- 必读 4 文件当前已 7981/8000 字符，需精炼受管文案并将细则落到 `activities/requirements.md` 与 `activities/design.md`，避免突破预算。
+- `state.json` 保持 `version: 2` 向后兼容，资源与包版本保持 `0.5.0`。
 
 ### 验证入口
 
-<!-- 写可重跑的短测试入口；不塞长命令菜谱。 -->
+- `npm run lint`、`npm run typecheck`、`npm run build`
+- `npm test`（含新增 `test/spec-sync-gate.test.mjs`）
+- `npm run test:package`

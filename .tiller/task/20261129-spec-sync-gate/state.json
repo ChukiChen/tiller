@@ -4,10 +4,10 @@
   "title": "代码任务全局规格与模块设计同步强门禁",
   "type": "feature",
   "size": "standard",
-  "stage": "需求已确认",
-  "stageReason": "需求确认有效，等待设计确认。",
+  "stage": "设计已确认",
+  "stageReason": "设计确认有效，等待验证。",
   "createdAt": "2026-11-29T13:17:40.394Z",
-  "updatedAt": "2026-11-29T13:27:18.832Z",
+  "updatedAt": "2026-11-29T13:30:51.468Z",
   "base": "0b55a450caf9361e2bc12ffc35cfd735ae8f1f7c",
   "scope": [
     "src",
@@ -33,8 +33,8 @@
       "status": "passed",
       "attempts": 1,
       "updatedAt": "2026-11-29T13:27:18.832Z",
-      "summary": "ChukiChen 已确认（0b55a450caf9）",
       "completedAt": "2026-11-29T13:27:18.832Z",
+      "summary": "ChukiChen 已确认（0b55a450caf9）",
       "evidence": {
         "by": "ChukiChen",
         "commit": "0b55a450caf9361e2bc12ffc35cfd735ae8f1f7c",
@@ -45,10 +45,16 @@
       "id": "design",
       "name": "设计确认",
       "required": true,
-      "status": "pending",
-      "attempts": 0,
-      "updatedAt": "2026-11-29T13:17:40.394Z",
-      "summary": "待确认设计"
+      "status": "passed",
+      "attempts": 1,
+      "updatedAt": "2026-11-29T13:30:51.468Z",
+      "summary": "ChukiChen 已确认（e069cbc8e900）",
+      "completedAt": "2026-11-29T13:30:51.468Z",
+      "evidence": {
+        "by": "ChukiChen",
+        "commit": "e069cbc8e900f6974120264a52279b5648a540fa",
+        "subject": "1d8eca6148e16011844d0493a1415131e32c92c2d789057d7fad9786c887daec"
+      }
     },
     {
       "id": "cases",
@@ -90,24 +96,25 @@
   "timing": {
     "mode": "estimated",
     "idleGapMs": 600000,
-    "wallClockMs": 578438,
-    "activeMs": 494880,
+    "wallClockMs": 791074,
+    "activeMs": 597809,
     "verifyMs": 0,
-    "humanWaitMs": 83558,
+    "humanWaitMs": 193265,
     "idleMs": 0,
     "byStage": {
-      "requirements": 494880
+      "requirements": 494880,
+      "design": 102929
     },
-    "samples": 4
+    "samples": 7
   },
   "effort": {
-    "humanEstimateMs": 10800000,
-    "formulaMs": 10800000,
+    "humanEstimateMs": 12600000,
+    "formulaMs": 12600000,
     "source": "formula",
     "complexity": "medium",
     "complexitySource": "auto",
-    "basis": "feature/standard/medium, 5 AC, 2 files, +37/-0 doc",
-    "updatedAt": "2026-11-29T13:27:18.832Z"
+    "basis": "feature/standard/medium, 5 AC, 4 files, +97/-0 doc",
+    "updatedAt": "2026-11-29T13:30:51.468Z"
   },
   "confirmations": [
     {
@@ -118,6 +125,15 @@
       "commit": "0b55a450caf9361e2bc12ffc35cfd735ae8f1f7c",
       "subject": "d00aee31c87842065823c114f2abb69d7e3cd5bfed6443fbf5a7e8c1aec57c63",
       "at": "2026-11-29T13:27:18.832Z"
+    },
+    {
+      "gate": "design",
+      "object": "设计正文",
+      "quote": "通过",
+      "by": "ChukiChen",
+      "commit": "e069cbc8e900f6974120264a52279b5648a540fa",
+      "subject": "1d8eca6148e16011844d0493a1415131e32c92c2d789057d7fad9786c887daec",
+      "at": "2026-11-29T13:30:51.468Z"
     }
   ],
   "verifications": [],
