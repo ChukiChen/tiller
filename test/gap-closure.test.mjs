@@ -5,7 +5,7 @@ import { spawnSync } from 'node:child_process';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { runnerFor } from '../dist/test-output.js';
-import { cli, confirmTask, fixture, put, success, taskRecordRoot} from './helpers.mjs';
+import { cli, confirmTask, fixture, initializedFixture, put, success, taskRecordRoot} from './helpers.mjs';
 
 const repository = fileURLToPath(new URL('../', import.meta.url));
 const read = (root, relative) => readFileSync(join(root, relative), 'utf8');
@@ -20,16 +20,12 @@ function git(root, ...args) {
 }
 
 function baseline(root) {
-  git(root, 'init', '--quiet');
-  git(root, 'config', 'user.name', 'Tiller Test');
-  git(root, 'config', 'user.email', 'tiller@example.invalid');
   git(root, 'add', '.');
   git(root, 'commit', '--quiet', '-m', 'baseline');
 }
 
 test('CASE-186 check locates specs and context writeback suggestions without blocking on them alone', async t => {
-  const root = fixture(t);
-  success(cli(root, 'init'));
+  const root = initializedFixture(t);
   put(root, '.tiller/specs/modules/workflow/requirements.md', '# Workflow\n\n## Existing behavior\n\nKeep behavior stable.\n');
   put(root, '.tiller/specs/modules/workflow/design.md', '# Workflow design\n\nUse the current flow.\n');
   put(root, 'src/value.txt', 'one\n');
@@ -54,8 +50,7 @@ test('CASE-186 check locates specs and context writeback suggestions without blo
 });
 
 test('CASE-300 stable requirement files suppress generic specs writeback warnings', async t => {
-  const root = fixture(t);
-  success(cli(root, 'init'));
+  const root = initializedFixture(t);
   put(root, '.tiller/specs/modules/workflow/known-behavior.md', [
     '# 已有工作流能力',
     '',
@@ -84,8 +79,7 @@ test('CASE-300 stable requirement files suppress generic specs writeback warning
 });
 
 test('CASE-187 repeated failures stop retries only for the same AC or CASE and a verified pass resets the count', async t => {
-  const root = fixture(t);
-  success(cli(root, 'init'));
+  const root = initializedFixture(t);
   put(root, '.tiller/specs/modules/workflow/requirements.md', '# Workflow\n\n## Failure handling\n\nStop repeated retries.\n\n## 验收条件\n\n- AC-1: Repeated failures are visible.\n');
   put(root, 'src/value.mjs', 'export const value = 1;\n');
   put(root, 'test/fail.test.mjs', "import assert from 'node:assert/strict';\nimport test from 'node:test';\ntest('failing attempt', () => assert.equal(1, 2));\n");
@@ -210,8 +204,7 @@ test('CASE-188 pytest detection, skeleton, command construction and private XML 
 });
 
 test('CASE-189 upgrade adopts managed content and plan attach links an existing task', async t => {
-  const root = fixture(t);
-  success(cli(root, 'init'));
+  const root = initializedFixture(t);
   const before = JSON.parse(read(root, '.tiller/project.json')).managedFiles['.tiller/usage.md'];
   put(root, '.tiller/usage.md', `${read(root, '.tiller/usage.md')}\n本地补充说明。\n`);
   const drifted = cli(root, 'status');

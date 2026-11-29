@@ -46,7 +46,7 @@
 
 ## 7. Git 归一化 tree 摘要
 
-`treeDigest` 对 Git 工作区文件使用 `git hash-object --path=<相对路径>`，由 Git 的 clean/filter 规则把 CRLF 检出内容折算为实际 blob OID；符号链接按链接目标字节处理。`treeDigestAtCommit` 直接使用 `ls-tree` 的 blob OID，因此工作区 CRLF 与提交 LF 在无实质内容差异时得到一致摘要。非 Git 工程使用文本/二进制判定和稳定摘要回退。
+`treeDigest` 对 Git 工作区干净已跟踪文件直接从单次 `git ls-files -s -z` 读取索引 blob OID，结合单次工作区状态对修改/未跟踪普通文件以批量 `git hash-object --stdin-paths`（异常路径回退 `git hash-object --path=<相对路径>`）由 Git 的 clean/filter 规则把 CRLF 检出内容折算为实际 blob OID；符号链接按链接目标字节处理。`treeDigestAtCommit` 直接使用 `ls-tree` 的 blob OID，因此工作区 CRLF 与提交 LF 在无实质内容差异时得到一致摘要。非 Git 工程直接使用文本/二进制判定和稳定摘要回退，不逐文件拉起无效 `git`。
 
 `verify` 写入的 tree、`check` 的当前/验收提交 tree、acceptance 复查与 `start` 的 `preExisting` 快照均复用该规则。旧任务中已存在的 64 位内容摘要仍按旧算法兼容比较；新快照使用 Git blob OID。实现不得改写用户 `core.autocrlf` 或工作区文件，二进制内容变化也不得被换行归一掩盖。
 

@@ -80,28 +80,42 @@ async function assertRepository(root: string, sourceRelative: string, label: str
     throw error;
   }
   if (stat.isSymbolicLink() || !stat.isDirectory()) fail('WORKTREE_NOT_GIT_REPOSITORY', `${label}不是普通目录：${sourceRelative}`);
-  const inside = await runGit(source, ['rev-parse', '--is-inside-work-tree']);
+  const combined = await runGit(source, ['rev-parse', '--is-inside-work-tree', '--show-toplevel', 'HEAD^{commit}']);
+  if (combined.ok) {
+    const lines = combined.stdout.trim().split(/\r?\n/u).map(line => line.trim());
+    if (lines.length === 3 && lines[0] === 'true' && /^[a-f0-9]{40,64}$/u.test(lines[2]!)) {
+      let expected: string;
+      let actual: string;
+      try {
+        expected = await realpath(source);
+        actual = await realpath(lines[1]!);
+      } catch {
+        fail('WORKTREE_NOT_GIT_REPOSITORY', `${label} Git 根目录不可读：${sourceRelative}`);
+      }
+      if (expected !== actual) fail('WORKTREE_NOT_GIT_REPOSITORY', `${label}必须是独立 Git 工作副本根：${sourceRelative}`);
+      return { source, head: lines[2]! };
+    }
+  }
+  if (combined.unavailable) fail('GIT_UNAVAILABLE', '无法执行 Git，start 不能创建任务 worktree。');
+  const inside = await runGit(source, ['rev-parse', '--is-inside-work-tree', '--show-toplevel']);
   if (!inside.ok) {
     if (inside.unavailable) fail('GIT_UNAVAILABLE', '无法执行 Git，start 不能创建任务 worktree。');
     fail('WORKTREE_NOT_GIT_REPOSITORY', `${label}不是 Git 工作副本：${sourceRelative}`);
   }
-  if (inside.stdout.trim() !== 'true') fail('WORKTREE_NOT_GIT_REPOSITORY', `${label}不是 Git 工作副本：${sourceRelative}`);
-  const top = await runGit(source, ['rev-parse', '--show-toplevel']);
-  if (!top.ok) fail('WORKTREE_NOT_GIT_REPOSITORY', `${label}无法解析 Git 根目录：${sourceRelative}`);
+  const insideLines = inside.stdout.trim().split(/\r?\n/u).map(line => line.trim());
+  if (insideLines.length < 2 || insideLines[0] !== 'true') {
+    fail('WORKTREE_NOT_GIT_REPOSITORY', `${label}不是 Git 工作副本：${sourceRelative}`);
+  }
   let expected: string;
   let actual: string;
   try {
     expected = await realpath(source);
-    actual = await realpath(top.stdout.trim());
+    actual = await realpath(insideLines[1]!);
   } catch {
     fail('WORKTREE_NOT_GIT_REPOSITORY', `${label} Git 根目录不可读：${sourceRelative}`);
   }
   if (expected !== actual) fail('WORKTREE_NOT_GIT_REPOSITORY', `${label}必须是独立 Git 工作副本根：${sourceRelative}`);
-  const head = await runGit(source, ['rev-parse', '--verify', 'HEAD^{commit}']);
-  if (!head.ok || !/^[a-f0-9]{40,64}$/u.test(head.stdout.trim())) {
-    fail('WORKTREE_HEAD_MISSING', `${label}至少需要一条 Git 提交才能创建任务 worktree：${sourceRelative}`);
-  }
-  return { source, head: head.stdout.trim() };
+  fail('WORKTREE_HEAD_MISSING', `${label}至少需要一条 Git 提交才能创建任务 worktree：${sourceRelative}`);
 }
 
 function sourcesFor(root: string, metadata: ProjectMetadata): RepositorySource[] {
@@ -122,9 +136,9 @@ function targetFor(repository: RepositorySource, root: string, id: string): { ta
   return { target: path.resolve(root, ...targetRelative.split('/')), targetRelative };
 }
 
-async function removeGitWorktree(worktree: CreatedWorktree): Promise<boolean> {
+async function removeGitWorktree(worktree: CreatedWorktree, prune = true): Promise<boolean> {
   const removed = await runGit(worktree.source, ['worktree', 'remove', '--force', worktree.target]);
-  await runGit(worktree.source, ['worktree', 'prune']);
+  if (prune) await runGit(worktree.source, ['worktree', 'prune']);
   return removed.ok;
 }
 
@@ -495,7 +509,7 @@ export async function cleanupTaskWorktrees(rootInput: string, id: string, metada
       const source = entry.source === '.' ? root : path.resolve(root, ...entry.source.split('/'));
       sources.add(source);
       const repository = { source, sourceRelative: entry.source, label: entry.repository, target, targetRelative: entry.path };
-      const removed = await removeGitWorktree(repository);
+      const removed = await removeGitWorktree(repository, false);
       if (removed) removedWorktrees.push(entry.path);
       else {
         try {

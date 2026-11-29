@@ -1,9 +1,12 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, rmSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
+
+const readyFlag = process.argv.indexOf('--ready-file');
+const readyFile = readyFlag >= 0 ? process.argv[readyFlag + 1] : null;
 
 const root = mkdtempSync(join(tmpdir(), 'tiller-git-origin-'));
 const gitRoot = join(root, 'owner');
@@ -72,7 +75,9 @@ const server = createServer(async (request, response) => {
 server.listen(0, '127.0.0.1', () => {
   const address = server.address();
   assert.ok(address && typeof address === 'object');
-  process.stdout.write(`${JSON.stringify({ origin: `http://127.0.0.1:${address.port}` })}\n`);
+  const payload = `${JSON.stringify({ origin: `http://127.0.0.1:${address.port}` })}\n`;
+  if (readyFile) writeFileSync(readyFile, payload, 'utf8');
+  else process.stdout.write(payload);
 });
 
 function close() {

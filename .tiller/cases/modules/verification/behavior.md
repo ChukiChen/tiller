@@ -448,3 +448,27 @@ check 给出 specs 回写告警，但不新增阻断。
 ### 预期结果
 
 通过与失败均从本次默认 Surefire XML 核实；精确选择器只承认 1 个声明测试，旧或缺失报告不能通过
+
+## CASE-371 入口热路径削减重复 git 调用并保持多仓与 worktree 边界语义
+
+- 类型：behavior
+- 优先级：medium
+- 模块：verification
+- 关联 AC：AC-4
+- 需求：`.tiller/specs/modules/verification/git-hotpath-perf.md`
+
+### 前置条件
+
+- 存在主仓、任务 worktree、多仓工作区及缺 Git 身份或无提交的边界目录
+
+### 步骤
+
+1. 1. 校验 resolveProjectRoot、assertRepository、startFlow、commitTaskRecords 与 readGitIdentity 的正常与异常路径。
+
+### 输入
+
+- 主仓目录、linked worktree、非 Git 目录与缺失 user.name/email 环境
+
+### 预期结果
+
+主仓与标准 worktree 快路径零多余 git 调用，身份与仓库预检错误码及边界行为完全保持

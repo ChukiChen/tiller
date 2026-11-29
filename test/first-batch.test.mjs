@@ -4,15 +4,13 @@ import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { cli, commitFixtures, completeDesign, confirmTask, failure, fixture, put, snapshot, success, taskRecordRoot } from './helpers.mjs';
+import { cli, commitFixtures, completeDesign, confirmTask, failure, fixture, initializedFixture, put, snapshot, success, taskRecordRoot } from './helpers.mjs';
 
 const read = (root, relative) => readFileSync(join(root, relative), 'utf8');
 const taskId = '20261022-first-batch';
 
 async function initialized(t) {
-  const root = fixture(t);
-  success(cli(root, 'init'));
-  return root;
+  return initializedFixture(t);
 }
 
 function commitAll(root, message = 'test: 夹具提交') {

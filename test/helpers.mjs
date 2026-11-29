@@ -4,50 +4,150 @@ import { tmpdir } from 'node:os';
 import { dirname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawn, spawnSync } from 'node:child_process';
+import { MessageChannel, Worker, receiveMessageOnPort } from 'node:worker_threads';
 import { initialize as initializeCore } from '../dist/core.js';
 
 export const cliPath = fileURLToPath(new URL('../dist/cli.js', import.meta.url));
+const cliBridgePath = fileURLToPath(new URL('./cli-bridge.mjs', import.meta.url));
+const gitOriginServerPath = fileURLToPath(new URL('./git-origin-server.mjs', import.meta.url));
 
-async function startReadOnlyGitOrigin() {
-  const child = spawn(process.execPath, [fileURLToPath(new URL('./git-origin-server.mjs', import.meta.url))], {
-    stdio: ['ignore', 'pipe', 'inherit'], windowsHide: true,
-  });
-  child.stdout.setEncoding('utf8');
-  const origin = await new Promise((resolve, reject) => {
-    let output = '';
-    child.stdout.on('data', chunk => {
-      output += chunk;
-      const line = output.split(/\r?\n/u)[0];
-      if (line && output.includes('\n')) resolve(JSON.parse(line).origin);
-    });
-    child.once('error', reject);
-    child.once('exit', code => reject(new Error(`test git origin exited: ${code ?? 'signal'}`)));
-  });
-  child.unref();
-  child.stdout.unref();
-  process.once('exit', () => child.kill('SIGTERM'));
-  return origin;
+const sleepView = new Int32Array(new SharedArrayBuffer(4));
+
+let startedTestGitOrigin = null;
+let gitOriginChild = null;
+
+export function hasStartedTestGitOrigin() {
+  return startedTestGitOrigin !== null;
 }
 
-export const TEST_GIT_ORIGIN = await startReadOnlyGitOrigin();
+export function getTestGitOrigin() {
+  if (startedTestGitOrigin !== null) return startedTestGitOrigin;
+  const holder = mkdtempSync(join(tmpdir(), 'tiller-origin-ready-'));
+  const readyFile = join(holder, 'ready.json');
+  const child = spawn(process.execPath, [gitOriginServerPath, '--ready-file', readyFile], {
+    stdio: ['ignore', 'ignore', 'inherit'],
+    windowsHide: true,
+  });
+  let exited = null;
+  child.once('exit', code => { exited = code ?? 1; });
+  child.unref();
+  const deadline = Date.now() + 20_000;
+  try {
+    while (Date.now() < deadline) {
+      if (existsSync(readyFile)) {
+        const raw = readFileSync(readyFile, 'utf8').trim();
+        if (raw) {
+          startedTestGitOrigin = JSON.parse(raw).origin;
+          gitOriginChild = child;
+          process.once('exit', () => {
+            if (gitOriginChild) {
+              try { gitOriginChild.kill('SIGTERM'); } catch { /* ignore */ }
+              gitOriginChild = null;
+            }
+          });
+          return startedTestGitOrigin;
+        }
+      }
+      if (exited !== null) throw new Error(`test git origin exited: ${exited}`);
+      Atomics.wait(sleepView, 0, 0, 15);
+    }
+    try { child.kill('SIGTERM'); } catch { /* ignore */ }
+    throw new Error('timed out waiting for test git origin server');
+  } finally {
+    rmSync(holder, { recursive: true, force: true });
+  }
+}
 
-export function fixture(t) {
-  const root = mkdtempSync(join(tmpdir(), 'tiller-cli-'));
-  const initialized = spawnSync('git', ['init', '--quiet'], { cwd: root, encoding: 'utf8', timeout: 20_000 });
+let cliBridge = null;
+
+function ensureCliBridge() {
+  if (cliBridge) return cliBridge;
+  const sab = new SharedArrayBuffer(4);
+  const signal = new Int32Array(sab);
+  const { port1, port2 } = new MessageChannel();
+  const worker = new Worker(cliBridgePath, {
+    execArgv: [],
+    workerData: { sab, port: port2 },
+    transferList: [port2],
+  });
+  let workerFailure = null;
+  const wakeOnFailure = reason => {
+    workerFailure = reason;
+    Atomics.store(signal, 0, -1);
+    Atomics.notify(signal, 0, 1);
+  };
+  worker.on('error', error => wakeOnFailure(error instanceof Error ? error.stack || error.message : String(error)));
+  worker.on('exit', code => {
+    if (cliBridge && cliBridge.worker === worker) {
+      cliBridge = null;
+      wakeOnFailure(`cli bridge worker exited (${code})`);
+    }
+  });
+  worker.unref();
+  port1.unref();
+  const teardown = () => {
+    if (!cliBridge) return;
+    const current = cliBridge;
+    cliBridge = null;
+    try { current.port.close(); } catch { /* ignore */ }
+    try { current.worker.terminate(); } catch { /* ignore */ }
+  };
+  process.once('exit', teardown);
+  cliBridge = { signal, port: port1, worker, teardown, getFailure: () => workerFailure };
+  return cliBridge;
+}
+
+export function runCliPersistent(cwd, args, env) {
+  const bridge = ensureCliBridge();
+  Atomics.store(bridge.signal, 0, 0);
+  bridge.port.postMessage({ cwd, args, env });
+  const waited = Atomics.wait(bridge.signal, 0, 0, 120_000);
+  if (waited === 'timed-out') {
+    bridge.teardown();
+    return { status: 1, signal: 'SIGTERM', stdout: '', stderr: 'cli bridge timed out' };
+  }
+  if (Atomics.load(bridge.signal, 0) < 0) {
+    return { status: 1, signal: null, stdout: '', stderr: bridge.getFailure() || 'cli bridge failed' };
+  }
+  const received = receiveMessageOnPort(bridge.port);
+  return received?.message ?? { status: 1, signal: null, stdout: '', stderr: 'cli bridge returned no response' };
+}
+
+let baseFixtureTemplate = null;
+let initializedFixtureTemplate = null;
+
+function registerTemplateCleanup(dir) {
+  process.once('exit', () => {
+    try { rmSync(dir, { recursive: true, force: true }); } catch { /* ignore */ }
+  });
+}
+
+function getBaseFixtureTemplate() {
+  if (baseFixtureTemplate && existsSync(baseFixtureTemplate)) return baseFixtureTemplate;
+  const dir = mkdtempSync(join(tmpdir(), 'tiller-tpl-base-'));
+  registerTemplateCleanup(dir);
+  const initialized = spawnSync('git', ['init', '--quiet'], { cwd: dir, encoding: 'utf8', timeout: 20_000 });
   assert.ifError(initialized.error && initialized.error.code !== 'EPERM' ? initialized.error : null);
   assert.equal(initialized.status, 0, initialized.stderr);
-  const name = spawnSync('git', ['config', 'user.name', 'Tiller Test'], { cwd: root, encoding: 'utf8', timeout: 20_000 });
+  const name = spawnSync('git', ['config', 'user.name', 'Tiller Test'], { cwd: dir, encoding: 'utf8', timeout: 20_000 });
   assert.ifError(name.error);
   assert.equal(name.status, 0, name.stderr);
-  const email = spawnSync('git', ['config', 'user.email', 'tiller@example.invalid'], { cwd: root, encoding: 'utf8', timeout: 20_000 });
+  const email = spawnSync('git', ['config', 'user.email', 'tiller@example.invalid'], { cwd: dir, encoding: 'utf8', timeout: 20_000 });
   assert.ifError(email.error);
   assert.equal(email.status, 0, email.stderr);
   const committed = spawnSync('git', [
     '-c', 'user.name=Tiller Test', '-c', 'user.email=tiller@example.invalid',
     'commit', '--quiet', '--allow-empty', '-m', 'baseline',
-  ], { cwd: root, encoding: 'utf8', timeout: 20_000 });
+  ], { cwd: dir, encoding: 'utf8', timeout: 20_000 });
   assert.ifError(committed.error && committed.error.code !== 'EPERM' ? committed.error : null);
   assert.equal(committed.status, 0, committed.stderr);
+  baseFixtureTemplate = dir;
+  return dir;
+}
+
+export function fixture(t) {
+  const root = mkdtempSync(join(tmpdir(), 'tiller-cli-'));
+  cpSync(getBaseFixtureTemplate(), root, { recursive: true, force: true });
   t.after(() => {
     const resolved = resolve(root);
     assert.equal(dirname(resolved), resolve(tmpdir()));
@@ -57,6 +157,50 @@ export function fixture(t) {
   return root;
 }
 
+function getInitializedFixtureTemplate() {
+  if (initializedFixtureTemplate && existsSync(initializedFixtureTemplate)) return initializedFixtureTemplate;
+  const dir = mkdtempSync(join(tmpdir(), 'tiller-tpl-init-'));
+  registerTemplateCleanup(dir);
+  cpSync(getBaseFixtureTemplate(), dir, { recursive: true, force: true });
+  const initResult = cli(dir, 'init');
+  assert.equal(initResult.status, 0, JSON.stringify(initResult.data));
+  // Strip init worktree, branch, local sidecars and pending initBaseline so the cached
+  // template contains zero cross-directory absolute paths and can be copied safely.
+  const localDir = join(dir, '.tiller/local');
+  if (existsSync(localDir)) {
+    for (const entry of readdirSync(localDir)) {
+      const worktree = join(localDir, entry, 'worktrees');
+      if (existsSync(worktree)) {
+        spawnSync('git', ['worktree', 'remove', '--force', worktree], { cwd: dir, encoding: 'utf8', timeout: 20_000 });
+      }
+    }
+    spawnSync('git', ['worktree', 'prune'], { cwd: dir, encoding: 'utf8', timeout: 20_000 });
+    rmSync(localDir, { recursive: true, force: true });
+  }
+  spawnSync('git', ['branch', '-D', 'chore/tiller-init'], { cwd: dir, encoding: 'utf8', timeout: 20_000 });
+  const metaPath = join(dir, '.tiller/project.json');
+  if (existsSync(metaPath)) {
+    const meta = JSON.parse(readFileSync(metaPath, 'utf8'));
+    if (meta.initBaseline) {
+      delete meta.initBaseline;
+      writeFileSync(metaPath, `${JSON.stringify(meta, null, 2)}\n`, 'utf8');
+    }
+  }
+  initializedFixtureTemplate = dir;
+  return dir;
+}
+
+export function initializedFixture(t) {
+  const root = mkdtempSync(join(tmpdir(), 'tiller-cli-'));
+  cpSync(getInitializedFixtureTemplate(), root, { recursive: true, force: true });
+  t.after(() => {
+    const resolved = resolve(root);
+    assert.equal(dirname(resolved), resolve(tmpdir()));
+    assert.ok(resolved.startsWith(join(resolve(tmpdir()), 'tiller-cli-')));
+    rmSync(resolved, { recursive: true, force: true });
+  });
+  return root;
+}
 
 /** Read a project-relative file; `.tiller/task/<id>/...` resolves to the task worktree when present. */
 export function read(root, relative) {
@@ -87,7 +231,6 @@ export function taskRecordRoot(root, id) {
 export function taskFile(root, id, name = 'task.md') {
   return join(taskRecordRoot(root, id), '.tiller/task', id, name);
 }
-
 
 function replaceTaskSection(content, title, body) {
   const lines = content.split('\n');
@@ -166,7 +309,6 @@ export function spawnCaptured(command, args, options = {}) {
   });
 }
 
-
 const FIXTURE_SYNC_PATHS = ['.tiller/cases', '.tiller/specs', 'test', 'src', 'docs', 'resources', 'scripts', 'repositories'];
 
 function makeFixtureCopyWritable(pathname) {
@@ -187,14 +329,13 @@ function syncFixturePaths(fromRoot, toRoot) {
     if (!existsSync(from)) continue;
     const to = join(toRoot, rel);
     mkdirSync(dirname(to), { recursive: true });
-    // Git object files are read-only; make an existing fixture copy writable before overlay.
-    makeFixtureCopyWritable(to);
+    // Nested git repositories contain read-only pack/object files; only those need chmod before overlay.
+    if (rel === 'repositories') makeFixtureCopyWritable(to);
     cpSync(from, to, { recursive: true, force: true });
   }
 }
 
 function taskIdFromArgs(args) {
-  // Common shapes: confirm <id>, case add <id>, verify <id>, check <id>, accept <id>, pr <id>, ...
   const indexed = new Set(['confirm', 'verify', 'check', 'accept', 'pr', 'resume', 'close', 'reopen', 'merge', 'review', 'release', 'attach']);
   if (indexed.has(args[0]) && args[1] && !args[1].startsWith('-')) return args[1];
   if (args[0] === 'case' && args[1] === 'add' && args[2] && !args[2].startsWith('-')) return args[2];
@@ -203,8 +344,6 @@ function taskIdFromArgs(args) {
 }
 
 function commitFixtureTree(root) {
-  // start creates a worktree from HEAD. Init/specs under .tiller must be committed so the
-  // worktree inherits them; leave docs/src/test dirty so start can snapshot pre-existing files.
   const status = spawnSync('git', ['status', '--porcelain'], { cwd: root, encoding: 'utf8', timeout: 20_000 });
   if (status.status !== 0 || !status.stdout.trim()) return;
   const paths = [];
@@ -230,9 +369,6 @@ function commitFixtureTree(root) {
 }
 
 export function cli(root, ...args) {
-  // Legacy fixtures focus on behaviors after initialization. Their freshly
-  // generated baseline PR is intentionally unmerged, so opt those calls out of
-  // the new gate. CASE-231 exercises the default gate through a raw CLI call.
   if (args[0] === 'start') commitFixtureTree(root);
   const effectiveArgs = args[0] === 'start' && !args.includes('--skip-init-gate')
     ? [args[0], '--skip-init-gate', ...args.slice(1)]
@@ -240,15 +376,13 @@ export function cli(root, ...args) {
   const id = args[0] === 'start' ? null : taskIdFromArgs(args);
   const primary = id ? fixturePrimary(root, id) : null;
   const checkout = primary ? taskRecordRoot(primary, id) : null;
-  // Tests still put/read on primary; mirror non-task fixture paths into the worktree.
-  // Never replace the caller's cwd: nested-cwd regressions must exercise the real directory.
   const mirrorFixtures = Boolean(id && primary && resolve(root) === resolve(primary) && checkout !== primary);
   if (mirrorFixtures) syncFixturePaths(primary, checkout);
   let addedOrigin = false;
   if (args[0] === 'init') {
     const origin = spawnSync('git', ['remote', 'get-url', 'origin'], { cwd: root, encoding: 'utf8', timeout: 20_000 });
     if (origin.status !== 0) {
-    const added = spawnSync('git', ['remote', 'add', 'origin', `${TEST_GIT_ORIGIN}/owner/repo.git`], {
+      const added = spawnSync('git', ['remote', 'add', 'origin', `${getTestGitOrigin()}/owner/repo.git`], {
         cwd: root, encoding: 'utf8', timeout: 20_000,
       });
       assert.ifError(added.error);
@@ -256,14 +390,17 @@ export function cli(root, ...args) {
       addedOrigin = true;
     }
   }
+  const extraEnv = addedOrigin ? { GITHUB_TOKEN: 'test-token', GH_TOKEN: '', GITLAB_TOKEN: 'test-token', GL_TOKEN: '' } : {};
   let result;
   try {
-    result = spawnCaptured(process.execPath, [cliPath, ...effectiveArgs, '--json'], {
-      // Git-backed delivery commands spawn several processes; allow bounded headroom
-      // when the full suite runs concurrently on Windows or a loaded CI host.
-      cwd: root, encoding: 'utf8', timeout: 120_000,
-      ...(addedOrigin ? { env: { GITHUB_TOKEN: 'test-token', GH_TOKEN: '', GITLAB_TOKEN: 'test-token', GL_TOKEN: '' } } : {}),
-    });
+    if (process.env.TILLER_TEST_SUBPROCESS_CLI === '1' || !existsSync(root)) {
+      result = spawnCaptured(process.execPath, [cliPath, ...effectiveArgs, '--json'], {
+        cwd: root, encoding: 'utf8', timeout: 120_000,
+        ...(addedOrigin ? { env: extraEnv } : {}),
+      });
+    } else {
+      result = runCliPersistent(root, [...effectiveArgs, '--json'], { ...process.env, ...extraEnv });
+    }
   } finally {
     if (addedOrigin) spawnSync('git', ['remote', 'remove', 'origin'], { cwd: root, encoding: 'utf8', timeout: 20_000 });
   }
@@ -290,9 +427,6 @@ function fixturePrimary(root, id) {
 export function settleInitBaseline(root, result) {
   const baseline = result.initBaseline;
   if (!baseline) return result;
-  // Materialize init tree onto primary as unstaged/untracked files so legacy fixtures
-  // can assert "managed but not yet in Git". Gate tests that need a clean pending
-  // primary must not call this helper (see init-baseline.test.mjs).
   const commit = baseline.head || baseline.commit;
   const checkout = spawnSync('git', [
     '-c', 'user.name=Tiller Test', '-c', 'user.email=tiller@example.invalid',
@@ -318,7 +452,7 @@ export async function initializeWithTestEnvironment(options) {
     if (repository.status === 0 && repository.stdout.trim() === 'true') {
       const origin = spawnSync('git', ['remote', 'get-url', 'origin'], { cwd: root, encoding: 'utf8', timeout: 20_000 });
       if (origin.status !== 0) {
-        const added = spawnSync('git', ['remote', 'add', 'origin', `${TEST_GIT_ORIGIN}/owner/repo.git`], {
+        const added = spawnSync('git', ['remote', 'add', 'origin', `${getTestGitOrigin()}/owner/repo.git`], {
           cwd: root, encoding: 'utf8', timeout: 20_000,
         });
         assert.ifError(added.error);
@@ -346,7 +480,6 @@ export async function initializeSettled(options) {
   return result;
 }
 
-
 /** Sync fixture paths into task worktrees, then commit primary + each worktree. */
 export function commitFixtures(root, message = 'test: 夹具提交') {
   const checkouts = [root];
@@ -367,9 +500,6 @@ export function commitFixtures(root, message = 'test: 夹具提交') {
     });
     assert.ifError(add.error && add.error.code !== 'EPERM' ? add.error : null);
     assert.equal(add.status, 0, add.stderr);
-    if (!status.stdout.trim() && add.status === 0) {
-      // still allow empty when requested via message callers
-    }
     const committed = spawnSync('git', ['-c', 'user.name=Tiller Test', '-c', 'user.email=tiller@example.invalid',
       'commit', '--quiet', '--allow-empty', '-m', message], { cwd, encoding: 'utf8', timeout: 20_000 });
     assert.ifError(committed.error && committed.error.code !== 'EPERM' ? committed.error : null);

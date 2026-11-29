@@ -374,3 +374,171 @@
 ### 预期结果
 
 测试通过，并且文本输入上限允许空文件零值并拒绝非法选项。
+
+## CASE-368 treeDigest 在 Git 与非 Git 目录保持摘要一致且 O(1) 调用
+
+- 类型：performance
+- 优先级：medium
+- 模块：verification
+- 关联 AC：AC-1
+- 需求：`.tiller/specs/modules/verification/git-hotpath-perf.md`
+
+### 前置条件
+
+- 存在包含干净、修改、新增、删除、子目录与符号链接文件的 Git 仓库及非 Git 目录
+
+### 步骤
+
+1. 1. 对比 treeDigest 与逐文件 fileDigest 及 treeDigestAtCommit 的摘要结果。2. 统计不同文件规模下的 Git 子进程调用次数。
+
+### 输入
+
+- 小规模与多文件仓库工作树及非 Git 目录
+
+### 预期结果
+
+Git 工作树与提交树及逐文件哈希摘要完全一致，调用次数与文件数无关且非 Git 目录零无效 git 调用
+
+## CASE-369 caseChangedSinceBase 按变更剪枝并批量读取基线用例文件
+
+- 类型：performance
+- 优先级：medium
+- 模块：verification
+- 关联 AC：AC-2
+- 需求：`.tiller/specs/modules/verification/git-hotpath-perf.md`
+
+### 前置条件
+
+- 任务存在多条未验证 AC 且全局用例库包含多个未改动与改动用例文件
+
+### 步骤
+
+1. 1. 在未改动、新增与修改用例的场景下执行 checkFlow。2. 校验用例变更识别结果与基线对象批量读取。
+
+### 输入
+
+- 含多文件多用例的测试仓库与多条未验证 AC
+
+### 预期结果
+
+未改动用例文件不触发 git show，同一改动文件只批量读取一次且识别结果与旧逻辑一致
+
+## CASE-370 acceptFlow 单次自检且 evaluateFlow 复用纯串行只读 Git 快照
+
+- 类型：performance
+- 优先级：medium
+- 模块：verification
+- 关联 AC：AC-3
+- 需求：`.tiller/specs/modules/verification/git-hotpath-perf.md`
+
+### 前置条件
+
+- 任务已完成需求、设计与验证并满足验收前提
+
+### 步骤
+
+1. 1. 分别运行 checkFlow 与 acceptFlow 并核对返回结果、阻塞项、警告项和自检内容。2. 核对单次 check 与 accept 不再双跑评估且严格串行复用快照。
+
+### 输入
+
+- 待验收任务工作树（含干净与存在未提交改动/弱化测试的边界场景）
+
+### 预期结果
+
+acceptFlow 仅执行一次完整自检，checkFlow 与 releaseChecklist 复用单次快照且所有语义不变
+
+## CASE-372 纯串行热路径优化在无并发改动下保持稳定提速与全套无回归
+
+- 类型：performance
+- 优先级：medium
+- 模块：verification
+- 关联 AC：AC-5
+- 需求：`.tiller/specs/modules/verification/git-hotpath-perf.md`
+
+### 前置条件
+
+- 核心源码完成构建且测试套件配置保持默认并发度
+
+### 步骤
+
+1. 1. 验证核心流程不引入新的并发 git 拉起且单命令端到端流程（start/confirm/verify/check/accept）在合理调用预算内完成。
+
+### 输入
+
+- 完整单任务生命周期测试夹具
+
+### 预期结果
+
+全链路通过且各命令 Git 调用次数处于严格串行最小预算内
+
+## CASE-373 pr 与 branch-cleanup 消除重复串行 git 且 cli.ts 按子命令懒加载
+
+- 类型：performance
+- 优先级：medium
+- 模块：verification
+- 关联 AC：AC-6
+- 需求：`.tiller/specs/modules/verification/git-hotpath-perf.md`
+
+### 前置条件
+
+- 存在已验收任务及本地任务分支与构建后的 dist/cli.js
+
+### 步骤
+
+1. 1. 观测 draftPullRequest 与 cleanupTaskBranches 的串行 git 调用数及结果。2. 核对 cli.ts 顶部按子命令动态导入且冷启动与行为正常。
+
+### 输入
+
+- 已验收任务工作树、带残留分支的工程及 --version/--help CLI 参数
+
+### 预期结果
+
+pr 与 branch-cleanup 严格串行且调用次数精简，cli.ts 懒加载生效且输出与语义不变
+
+## CASE-374 测试辅助层通过常驻单子进程 CLI 桥与夹具模板复用加速且保持隔离
+
+- 类型：performance
+- 优先级：medium
+- 模块：verification
+- 关联 AC：AC-7
+- 需求：`.tiller/specs/modules/verification/git-hotpath-perf.md`
+
+### 前置条件
+
+- 存在测试辅助层 helpers.mjs 与常驻 CLI 执行器
+
+### 步骤
+
+1. 1. 验证 fixture 与 initializedFixture 模板隔离与零跨目录绝对路径污染。2. 验证常驻 CLI 桥保持同步接口、退出码、cwd 与 env 隔离且懒启动 git-origin。
+
+### 输入
+
+- 多个独立临时夹具与成功/失败 CLI 命令
+
+### 预期结果
+
+模板修改互不污染、常驻 CLI 桥输出与真实子进程完全一致且未触及默认并发度
+
+## CASE-375 全阶段纯串行热路径与测试层优化在默认并发度下无回归通过
+
+- 类型：performance
+- 优先级：medium
+- 模块：verification
+- 关联 AC：AC-8
+- 需求：`.tiller/specs/modules/verification/git-hotpath-perf.md`
+
+### 前置条件
+
+- 核心源码与测试层优化均已完成并构建
+
+### 步骤
+
+1. 1. 校验版本常量、并发配置未膨胀及全套新增与回归用例覆盖完整。
+
+### 输入
+
+- 完整构建产物、suites.json 与全局用例库
+
+### 预期结果
+
+AC-1 至 AC-8 用例全部通过且默认 concurrency=2 策略保持不变

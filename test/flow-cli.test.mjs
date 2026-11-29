@@ -3,7 +3,7 @@ import { existsSync, readFileSync, readdirSync, unlinkSync } from 'node:fs';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import test from 'node:test';
-import { cli, completeDesign, confirmTask, failure, fixture, initializeSettled, put, success, read, taskRecordRoot, commitFixtures } from './helpers.mjs';
+import { cli, completeDesign, confirmTask, failure, fixture, initializedFixture, initializeSettled, put, success, read, taskRecordRoot, commitFixtures } from './helpers.mjs';
 
 const initialize = initializeSettled;
 const task = (root, id) => `.tiller/task/${id}/task.md`;
@@ -34,8 +34,7 @@ function git(root, ...args) {
 }
 
 async function project(t) {
-  const root = fixture(t);
-  await initialize({ root });
+  const root = initializedFixture(t);
   put(root, 'src/value.txt', 'one\n');
   put(root, 'test/baseline.test.mjs', "import assert from 'node:assert/strict';\nimport test from 'node:test';\ntest('CASE-001 baseline', () => assert.equal(1, 1));\n");
   put(root, '.tiller/specs/modules/workflow/requirements.md', '# Workflow\n\n## Baseline behavior\n\nThe baseline test guards a task change.\n');

@@ -6,7 +6,7 @@ import { spawnSync } from 'node:child_process';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { readCaseLibrary } from '../dist/cases.js';
-import {    cli, confirmTask, failure, fixture, put, success, taskRecordRoot, read, commitFixtures } from './helpers.mjs';
+import {    cli, confirmTask, failure, initializedFixture, put, success, taskRecordRoot, read, commitFixtures } from './helpers.mjs';
 
 const repository = fileURLToPath(new URL('../', import.meta.url));
 const legacyScenarioHeading = ['面向谁', '与问题'].join('');
@@ -42,8 +42,7 @@ function commit(root, message) {
 }
 
 async function project(t, releaseReady = false) {
-  const root = fixture(t);
-  success(cli(root, 'init'));
+  const root = initializedFixture(t);
   put(root, 'src/value.txt', 'one\n');
   put(root, 'test/baseline.test.mjs', "import assert from 'node:assert/strict';\nimport test from 'node:test';\ntest('CASE-001 baseline', () => assert.equal(1, 1));\n");
   put(root, '.tiller/specs/modules/workflow/requirements.md', '# Workflow\n\n## Baseline behavior\n\nThe baseline test guards a task change.\n');
@@ -515,7 +514,7 @@ test('CASE-109 repository docs and suite include review release and pinned check
   assert.ok(suite.e2e.includes('review-release.test.mjs'));
   const library = await readCaseLibrary(repository);
   assert.deepEqual(library.issues, []);
-  assert.equal(library.cases.length, 344);
+  assert.equal(library.cases.length, 352);
   for (const id of ['CASE-104', 'CASE-105', 'CASE-106', 'CASE-107', 'CASE-108', 'CASE-109']) {
     assert.ok(library.cases.find(item => item.id === id)?.tests.length, id);
   }

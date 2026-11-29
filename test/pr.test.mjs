@@ -7,7 +7,7 @@ import { branchDescriptionForTask, branchNameIssue, normalizeBranchSlug, suggest
 import { prOutputFormat } from '../dist/cli.js';
 import { commitSubjectIssue } from '../dist/commit-conventions.js';
 import { GITLAB_TEMPLATE, initialize as initializeCore } from '../dist/core.js';
-import { TEST_GIT_ORIGIN, cliPath, cli, completeDesign, confirmTask, failure, fixture, initializeSettled, put, settleInitBaseline, spawnCaptured, success, taskRecordRoot, read } from './helpers.mjs';
+import { cliPath, cli, completeDesign, confirmTask, failure, fixture, getTestGitOrigin, initializedFixture, initializeSettled, put, settleInitBaseline, spawnCaptured, success, taskRecordRoot, read } from './helpers.mjs';
 import { startPlatformMock } from './platform-api-mock.mjs';
 
 const emptyTokens = { GITHUB_TOKEN: '', GH_TOKEN: '', GITLAB_TOKEN: '', GL_TOKEN: '' };
@@ -34,8 +34,6 @@ function setupRepository(root) {
   put(root, 'test/workflow.test.mjs', "import test from 'node:test';\n\ntest('CASE-001 workflow behavior', () => {});\n");
   put(root, '.tiller/specs/modules/workflow/requirements.md', '# 工作流\n\n## 行为\n\n流程可验证。\n\n## 验收条件\n\n- AC-1: 流程行为可观察。\n');
   put(root, '.tiller/specs/modules/workflow/design.md', '# 工作流设计\n\n使用任务记录。\n');
-  git(root, 'init', '--quiet');
-  git(root, 'config', 'user.name', 'Tiller Test');
   git(root, 'add', '.');
   git(root, 'commit', '--quiet', '-m', 'baseline');
 }
@@ -210,8 +208,7 @@ test('CASE-323 pr reuses the same head branch and SHA after a lost create respon
 });
 
 test('CASE-325 global specs tasks use the specs scope despite module paths in the requirement', async t => {
-  const root = fixture(t);
-  success(cli(root, 'init'));
+  const root = initializedFixture(t);
   setupRepository(root);
   const id = '20261028-global-specs-scope';
   success(cli(root, 'start', id, '--title', '全局规格收口', '--requirement',
@@ -227,8 +224,7 @@ test('CASE-325 global specs tasks use the specs scope despite module paths in th
 });
 
 test('CASE-298 GitHub pr prefers tokenized git push and keeps pull request creation on REST API', async t => {
-  const root = fixture(t);
-  success(cli(root, 'init'));
+  const root = initializedFixture(t);
   setupRepository(root);
   const id = '20261027-github-tokenized-push';
   const branch = prepareTaskBranch(root, id);
@@ -254,8 +250,7 @@ test('CASE-298 GitHub pr prefers tokenized git push and keeps pull request creat
 });
 
 test('CASE-284 pr draft-only 仅输出草稿不联网', async t => {
-  const root = fixture(t);
-  success(cli(root, 'init'));
+  const root = initializedFixture(t);
   setupRepository(root);
   const id = '20261027-draft-only';
   success(cli(root, 'start', id, '--title', '草稿预览', '--requirement', '只输出五段草稿。',
@@ -279,8 +274,7 @@ test('CASE-292 pr 非 TTY 默认输出 JSON 且 TTY 保持 Markdown', async t =>
   assert.equal(prOutputFormat({ json: false, tty: true }), 'markdown');
   assert.equal(prOutputFormat({ json: true, tty: true }), 'json');
 
-  const root = fixture(t);
-  success(cli(root, 'init'));
+  const root = initializedFixture(t);
   setupRepository(root);
   const id = '20261027-machine-output';
   success(cli(root, 'start', id, '--title', '机器输出', '--requirement', '非 TTY 默认输出稳定 JSON。',
@@ -304,8 +298,7 @@ test('CASE-292 pr 非 TTY 默认输出 JSON 且 TTY 保持 Markdown', async t =>
 });
 
 test('CASE-285 任务记录仅在 worktree 时 pr 不误报缺失', async t => {
-  const root = fixture(t);
-  success(cli(root, 'init'));
+  const root = initializedFixture(t);
   setupRepository(root);
   const id = '20261027-worktree-pr-record';
   const started = success(cli(root, 'start', id, '--title', 'worktree 任务记录', '--requirement', '从记录所在检出生成 PR 草稿。',
@@ -323,8 +316,7 @@ test('CASE-285 任务记录仅在 worktree 时 pr 不误报缺失', async t => {
 });
 
 test('CASE-296 worktree PR push and cleanup keep primary as the main checkout', async t => {
-  const root = fixture(t);
-  success(cli(root, 'init'));
+  const root = initializedFixture(t);
   setupRepository(root);
   const id = '20261027-worktree-primary-delivery';
   const started = success(cli(root, 'start', id, '--title', 'worktree 交付', '--requirement', '从 worktree 交付仍使用主仓推送和清理。',
@@ -356,8 +348,7 @@ test('CASE-296 worktree PR push and cleanup keep primary as the main checkout', 
 });
 
 test('CASE-286 任务在所有相关检出均不存在时 pr 仍报缺失', async t => {
-  const root = fixture(t);
-  success(cli(root, 'init'));
+  const root = initializedFixture(t);
   setupRepository(root);
   const fixtureId = '20261027-worktree-missing-record';
   const started = success(cli(root, 'start', fixtureId, '--title', '缺失记录夹具', '--requirement', '提供任务 worktree。',
@@ -406,8 +397,7 @@ test('CASE-073 commit subjects enforce type, module, Chinese summary and no task
 });
 
 test('CASE-068 pr draft derives title, five sections and current AC state', async t => {
-  const root = fixture(t);
-  success(cli(root, 'init'));
+  const root = initializedFixture(t);
   setupRepository(root);
   const id = '20261022-pr-draft';
   success(cli(root, 'start', id, '--title', '确认去原话化与结构化任务正文',
@@ -463,8 +453,7 @@ test('CASE-068 pr draft derives title, five sections and current AC state', asyn
 });
 
 test('CASE-069 check warns about nonconforming commit subjects and skips merge subjects', async t => {
-  const root = fixture(t);
-  success(cli(root, 'init'));
+  const root = initializedFixture(t);
   setupRepository(root);
   const id = '20261022-commit-warning';
   success(cli(root, 'start', id, '--title', '提交信息检查', '--requirement', '提示不合规提交主题。',
@@ -525,8 +514,7 @@ test('CASE-075 pr title selects first declared module and omits unknown modules'
 });
 
 test('CASE-076 branch slug precedence uses flag then task metadata then current branch', async t => {
-  const root = fixture(t);
-  success(cli(root, 'init'));
+  const root = initializedFixture(t);
   setupRepository(root);
   const metadataTask = '20261022-slug-meta';
   const started = success(cli(root, 'start', metadataTask, '--title', '元数据分支描述', '--requirement', '记录英文标识。',
@@ -548,8 +536,7 @@ test('CASE-076 branch slug precedence uses flag then task metadata then current 
 });
 
 test('CASE-077 pr verification section lists only the current recorded run', async t => {
-  const root = fixture(t);
-  success(cli(root, 'init'));
+  const root = initializedFixture(t);
   setupRepository(root);
   const id = '20261022-all-verifications';
   success(cli(root, 'start', id, '--title', '全部验证记录', '--requirement', '输出每条 AC 的当前有效验证。',
@@ -573,8 +560,7 @@ test('CASE-077 pr verification section lists only the current recorded run', asy
 });
 
 test('CASE-081 pr summary prefers flag then metadata then earliest conventional commit then task title', async t => {
-  const root = fixture(t);
-  success(cli(root, 'init'));
+  const root = initializedFixture(t);
   setupRepository(root);
 
   const metadataId = '20261022-summary-metadata';
@@ -616,8 +602,7 @@ test('CASE-081 pr summary prefers flag then metadata then earliest conventional 
 });
 
 test('CASE-082 pr change list orders commits from oldest to newest', async t => {
-  const root = fixture(t);
-  success(cli(root, 'init'));
+  const root = initializedFixture(t);
   setupRepository(root);
   const id = '20261022-commit-order';
   success(cli(root, 'start', id, '--title', '提交顺序', '--requirement', '变更内容按时间正序。',
@@ -640,8 +625,7 @@ test('CASE-082 pr change list orders commits from oldest to newest', async t => 
 });
 
 test('CASE-083 pr verification section uses plain nested records without numbered bullets', async t => {
-  const root = fixture(t);
-  success(cli(root, 'init'));
+  const root = initializedFixture(t);
   setupRepository(root);
   const id = '20261022-verification-format';
   success(cli(root, 'start', id, '--title', '验证格式', '--requirement', '验证记录使用普通嵌套列表。',
@@ -661,8 +645,7 @@ test('CASE-083 pr verification section uses plain nested records without numbere
 });
 
 test('CASE-359 verify numbers after the maximum run and PR marks only the current result', async t => {
-  const root = fixture(t);
-  success(cli(root, 'init'));
+  const root = initializedFixture(t);
   setupRepository(root);
   const id = '20261029-verify-current-proof';
   success(cli(root, 'start', id, '--title', '验证当前证据', '--requirement', '验证编号与 PR 当前有效分离。',
@@ -698,8 +681,7 @@ test('CASE-359 verify numbers after the maximum run and PR marks only the curren
 });
 
 test('CASE-360 specs-only scope prefers specs and allows an explicit module override', async t => {
-  const root = fixture(t);
-  success(cli(root, 'init'));
+  const root = initializedFixture(t);
   setupRepository(root);
   put(root, '.tiller/specs/modules/greeting/requirements.md', '# Greeting\n\n## 验收条件\n\n- AC-1: Greeting docs stay current.\n');
   git(root, 'add', '.');
@@ -755,7 +737,7 @@ test('CASE-078 init platform selects github gitlab or both managed templates', a
   assert.equal(read(gitlab, GITLAB_TEMPLATE), readFileSync(new URL('../resources/merge_request_template.md', import.meta.url), 'utf8'));
 
   const both = fixture(t);
-  git(both, 'remote', 'add', 'origin', `${TEST_GIT_ORIGIN.replace(/^http:\/\//u, 'http://github@')}/owner/repo.git`);
+  git(both, 'remote', 'add', 'origin', `${getTestGitOrigin().replace(/^http:\/\//u, 'http://github@')}/owner/repo.git`);
   success(cli(both, 'init', '--platform', 'both'));
   const bothMetadata = JSON.parse(read(both, '.tiller/project.json'));
   assert.equal(bothMetadata.platform, 'both');
@@ -823,8 +805,7 @@ test('CASE-080 pr task section is plain text and PR MR neutral', async t => {
 });
 
 test('CASE-216 pr blocks uncommitted task records and lists relative paths', async t => {
-  const root = fixture(t);
-  success(cli(root, 'init'));
+  const root = initializedFixture(t);
   setupRepository(root);
   const id = '20261026-pr-records-dirty';
   success(cli(root, 'start', id, '--title', 'PR 前同步记录', '--requirement', '任务记录必须已提交。',
@@ -860,8 +841,7 @@ test('CASE-216 pr blocks uncommitted task records and lists relative paths', asy
 });
 
 test('CASE-301 pr identifies worktree records separately from primary residual copies', async t => {
-  const root = fixture(t);
-  success(cli(root, 'init'));
+  const root = initializedFixture(t);
   setupRepository(root);
   const id = '20261027-dirty-records-primary';
   const started = success(cli(root, 'start', id, '--title', '区分任务记录残留', '--requirement', '任务记录位置应清晰。',
@@ -883,8 +863,7 @@ test('CASE-301 pr identifies worktree records separately from primary residual c
 });
 
 test('CASE-301 repeated accept rechecks the current code tree', async t => {
-  const root = fixture(t);
-  success(cli(root, 'init'));
+  const root = initializedFixture(t);
   setupRepository(root);
   const id = '20261027-repeat-accept-current-tree';
   success(cli(root, 'start', id, '--title', '重复验收当前树', '--requirement', '重复验收要重新核实当前工作区。',
@@ -902,8 +881,7 @@ test('CASE-301 repeated accept rechecks the current code tree', async t => {
 });
 
 test('CASE-301 CASE-304 multiline requirement stays short-goal only and points to requirement-file', async t => {
-  const root = fixture(t);
-  success(cli(root, 'init'));
+  const root = initializedFixture(t);
   const rejected = failure(cli(root, 'start', '20261027-multiline-requirement', '--title', '多行需求',
     '--requirement', '第一行\n第二行', '--criterion', 'AC-1=多行需求指向文件', '--size', 'small', '--target', 'src'));
   assert.equal(rejected.error.code, 'INVALID_FLOW_INPUT');
@@ -917,8 +895,7 @@ test('CASE-301 CASE-304 multiline requirement stays short-goal only and points t
 });
 
 test('CASE-217 pr generates the five-section draft after task records are committed', async t => {
-  const root = fixture(t);
-  success(cli(root, 'init'));
+  const root = initializedFixture(t);
   setupRepository(root);
   const id = '20261026-pr-records-clean';
   success(cli(root, 'start', id, '--title', '已提交记录', '--requirement', '干净记录生成草稿。',
@@ -940,8 +917,7 @@ test('CASE-217 pr generates the five-section draft after task records are commit
 });
 
 test('CASE-218 another dirty task does not block this task pr', async t => {
-  const root = fixture(t);
-  success(cli(root, 'init'));
+  const root = initializedFixture(t);
   setupRepository(root);
   const id = '20261026-pr-records-current';
   success(cli(root, 'start', id, '--title', '当前任务', '--requirement', '其他任务不误伤。',
@@ -957,8 +933,7 @@ test('CASE-218 another dirty task does not block this task pr', async t => {
 });
 
 test('CASE-219 pr skips the record gate with a warning when Git is unavailable', async t => {
-  const root = fixture(t);
-  success(cli(root, 'init'));
+  const root = initializedFixture(t);
   setupRepository(root);
   const id = '20261026-pr-records-no-git';
   success(cli(root, 'start', id, '--title', '无 Git', '--requirement', '无 Git 时降级提示。',
@@ -1012,8 +987,7 @@ test('CASE-222 package stays 0.5.0 and pr dirty-record coverage exists', () => {
 });
 
 test('CASE-223 pr blocks a task without a valid delivery acceptance', async t => {
-  const root = fixture(t);
-  success(cli(root, 'init'));
+  const root = initializedFixture(t);
   setupRepository(root);
   const id = '20261026-pr-not-accepted';
   success(cli(root, 'start', id, '--title', 'PR 前验收', '--requirement', '开 PR 前必须先完成验收。',

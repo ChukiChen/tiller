@@ -7,7 +7,7 @@ import { parseMetadata } from '../dist/core.js';
 import { verifyFlow } from '../dist/flow.js';
 import { namePattern, runnerFor, TEST_RUNNERS } from '../dist/test-output.js';
 import { applyUpgrade, planUpgrade } from '../dist/upgrade.js';
-import {    cli, confirmTask, failure, fixture, initializeSettled, put, success, taskRecordRoot, read, commitFixtures } from './helpers.mjs';
+import {    cli, confirmTask, failure, fixture, initializedFixture, initializeSettled, put, success, taskRecordRoot, read, commitFixtures } from './helpers.mjs';
 
 const taskFile = (id) => `.tiller/task/${id}/task.md`;
 const initialize = initializeSettled;
@@ -26,14 +26,11 @@ function git(root, ...args) {
 }
 
 async function project(t, testSource = "import test from 'node:test';\n\ntest('CASE-001 value behavior', () => {});\n") {
-  const root = fixture(t);
-  await initialize({ root });
+  const root = initializedFixture(t);
   put(root, 'src/value.mjs', 'export const value = 1;\n');
   put(root, 'test/value.test.mjs', testSource);
   put(root, '.tiller/specs/modules/workflow/requirements.md', '# Workflow\n\n## Verification\n\nEvidence must be observed.\n\n## 验收条件\n\n- AC-1: Evidence is observed.\n');
   put(root, '.tiller/specs/modules/workflow/design.md', '# Workflow design\n\nRun declared tests through verify.\n');
-  git(root, 'init', '--quiet');
-  git(root, 'config', 'user.name', 'Tiller Test');
   git(root, 'add', '.');
   git(root, 'commit', '--quiet', '-m', 'baseline');
   return root;

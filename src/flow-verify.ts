@@ -19,7 +19,7 @@ import {
   assertTaskOpen, designSubject, flowResult, readTask, renderTask, requiresDesign, retryStopMessage, retryStops,
   safeInput, sectionBody, testLabel, testReference, text, writeTask,
 } from './flow-doc.js';
-import { commitTaskRecords, currentCommit, testExists, treeDigest } from './flow-git.js';
+import { commitTaskRecords, createFlowGitSnapshot, readGitStatus, testExists, treeDigest } from './flow-git.js';
 import type { FlowResult, FlowTask, FlowVerification, FlowVerifyInput } from './flow-types.js';
 
 interface ProcessRun { exitCode: number | null; timedOut: boolean }
@@ -262,8 +262,11 @@ export async function verifyFlow(rootInput: string, id: string, input: FlowVerif
     if (expectFail && !references[0]!.name) fail('INVALID_EXPECT_FAIL', '失败先行验证必须引用具名测试（文件::测试名）。');
     const metadata = input.reported ? null : await readProjectMetadata(root);
     const entries: FlowVerification[] = [];
-    const commit = await currentCommit(root, undefined);
-    const tree = await treeDigest(root, task.meta.scope, id);
+    const status = await readGitStatus(root, { skipDotMVerify: true });
+    const commit = status.ok && status.head ? status.head : 'no-git';
+    const snapshot = createFlowGitSnapshot(root, task.meta.base, undefined, id);
+    snapshot.status = status;
+    const tree = await treeDigest(root, task.meta.scope, id, snapshot);
     const at = new Date().toISOString();
     const firstRunNumber = nextRunNumber(task);
     for (const [index, reference] of references.entries()) {

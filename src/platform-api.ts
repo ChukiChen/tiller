@@ -188,10 +188,19 @@ async function gitText(root: string, args: string[]): Promise<string> {
   return (await git(root, args, 'utf8') as string).trim();
 }
 
-export async function resolvePlatformRepository(root: string, configured: 'github' | 'gitlab' | 'both'): Promise<PlatformRepository> {
+export async function resolvePlatformRepository(
+  root: string,
+  configured: 'github' | 'gitlab' | 'both',
+  remoteUrlInput?: string,
+): Promise<PlatformRepository> {
   let remoteUrl: string;
-  try { remoteUrl = await gitText(root, ['remote', 'get-url', 'origin']); }
-  catch { fail('PLATFORM_REMOTE_INVALID', '无法读取 origin；请先配置 GitHub/GitLab 远端。'); }
+  if (remoteUrlInput !== undefined) {
+    remoteUrl = remoteUrlInput.trim();
+    if (!remoteUrl) fail('PLATFORM_REMOTE_INVALID', '无法读取 origin；请先配置 GitHub/GitLab 远端。');
+  } else {
+    try { remoteUrl = await gitText(root, ['remote', 'get-url', 'origin']); }
+    catch { fail('PLATFORM_REMOTE_INVALID', '无法读取 origin；请先配置 GitHub/GitLab 远端。'); }
+  }
   let platform: PlatformName;
   if (configured === 'github' || configured === 'gitlab') platform = configured;
   else if (/gitlab/iu.test(remoteUrl)) platform = 'gitlab';

@@ -1,13 +1,12 @@
 import { readdir } from 'node:fs/promises';
 import path from 'node:path';
-import { branchNameWarning, currentBranch } from './branch-conventions.js';
+import { branchNameIssue } from './branch-conventions.js';
 import {
   fallbackTestReference, readCaseLibrary, regressionWarnings, sameTestReference,
   type CaseLibrary, type GlobalCase,
 } from './cases.js';
 import { commitMessageWarnings } from './commit-conventions.js';
 import { readTextIfExists, withProjectLock } from './files.js';
-import { runGit } from './git.js';
 import { resolveTaskCheckout } from './project-root.js';
 import { releaseChecklist } from './release.js';
 import {
@@ -16,8 +15,9 @@ import {
   specMountIssues, specOverflowMessage, subSectionBody, taskRecordPath, terminalStage,
 } from './flow-doc.js';
 import {
-  caseChangedSinceBase, changedFiles, fileChangedSinceCommit, matchesPreExisting, scopedWorkingChanges,
-  testExists, treeDigest, treeDigestAtCommit, weakensTests,
+  changedCasesSinceBase, changedFiles, createFlowGitSnapshot, fileChangedSinceCommit, matchesPreExisting,
+  scopedWorkingChanges, snapshotCommitExists, snapshotStatus, testExists, treeDigest, treeDigestAtCommit,
+  weakensTests, type FlowGitSnapshot,
 } from './flow-git.js';
 import {
   CONFIRMATION_LABELS, STABLE_REQUIREMENT_PREFIX,
@@ -136,6 +136,7 @@ async function processHygieneIssues(
   id: string,
   task: FlowTask,
   historicalAccepted: boolean,
+  snapshot: FlowGitSnapshot,
 ): Promise<string[]> {
   const issues: string[] = [];
   if (requiresDesign(task)) {
@@ -151,7 +152,7 @@ async function processHygieneIssues(
   if (historicalAccepted) return issues;
   const latest = [...task.confirmations].reverse().find(item => item.commit !== 'no-git');
   if (!latest) return issues;
-  const changed = await scopedWorkingChanges(root, task.meta.scope, id);
+  const changed = await scopedWorkingChanges(root, task.meta.scope, id, snapshot);
   if (changed === null) return issues;
   const business: string[] = [];
   for (const relative of changed) {
@@ -178,21 +179,29 @@ export function confirmedAcceptance(task: FlowTask): FlowConfirmation | undefine
 
 interface EvaluationContext { tree: string; commit?: string; warning?: string }
 
-async function evaluationContext(root: string, id: string, task: FlowTask,
-  ignoreAcceptance = false): Promise<EvaluationContext> {
+async function evaluationContext(
+  root: string,
+  id: string,
+  task: FlowTask,
+  snapshot: FlowGitSnapshot,
+  ignoreAcceptance = false,
+): Promise<EvaluationContext> {
   const acceptance = ignoreAcceptance ? undefined : confirmedAcceptance(task);
   if (acceptance && acceptance.commit !== 'no-git') {
-    const available = await runGit(root, ['cat-file', '-e', `${acceptance.commit}^{commit}`]);
-    if (available.ok) {
+    const available = await snapshotCommitExists(snapshot, acceptance.commit);
+    if (available) {
       const tree = await treeDigestAtCommit(root, task.meta.scope, id, acceptance.commit);
-      if (tree) return { tree, commit: acceptance.commit };
+      if (tree) {
+        snapshot.endpoint = acceptance.commit;
+        return { tree, commit: acceptance.commit };
+      }
     }
     return {
-      tree: await treeDigest(root, task.meta.scope, id),
+      tree: await treeDigest(root, task.meta.scope, id, snapshot),
       warning: `无法读取验收提交 ${acceptance.commit}，已回退到当前工作区检查。`,
     };
   }
-  return { tree: await treeDigest(root, task.meta.scope, id) };
+  return { tree: await treeDigest(root, task.meta.scope, id, snapshot) };
 }
 
 function criterionCasePhase(task: FlowTask): boolean {
@@ -239,6 +248,7 @@ async function evaluateCriterion(
   currentTree: string,
   historicalAccepted: boolean,
   requireTests: boolean,
+  getBaseChangedCases: () => Promise<readonly GlobalCase[]>,
   contentCommit?: string,
 ): Promise<CriterionEvaluation> {
   const issues: string[] = [];
@@ -250,8 +260,8 @@ async function evaluateCriterion(
     if (entry) linked.set(entry.id, entry);
   }
   if (!latest) {
-    for (const entry of library.cases) {
-      if (await caseChangedSinceBase(root, task.meta.base, entry)) linked.set(entry.id, entry);
+    for (const entry of await getBaseChangedCases()) {
+      linked.set(entry.id, entry);
     }
   }
   const mapped = [...linked.values()];
@@ -326,11 +336,20 @@ async function evaluateCriterion(
 
 async function verificationStageIssues(root: string, id: string, task: FlowTask): Promise<string[]> {
   const library = await readCaseLibrary(root);
-  const context = await evaluationContext(root, id, task);
+  const snapshot = createFlowGitSnapshot(root, task.meta.base, undefined, id);
+  const context = await evaluationContext(root, id, task, snapshot);
   const historicalAccepted = confirmedAcceptance(task) !== undefined;
+  let cachedBaseChangedCases: readonly GlobalCase[] | null = null;
+  const getBaseChangedCases = async (): Promise<readonly GlobalCase[]> => {
+    if (cachedBaseChangedCases === null) {
+      const changed = await changedFiles(root, task.meta.base, context.commit, snapshot);
+      cachedBaseChangedCases = await changedCasesSinceBase(root, task.meta.base, library.cases, changed, snapshot);
+    }
+    return cachedBaseChangedCases;
+  };
   const issues: string[] = [];
   for (const criterion of task.criteria) {
-    const evaluated = await evaluateCriterion(root, task, criterion, library, {}, context.tree, historicalAccepted, true, context.commit);
+    const evaluated = await evaluateCriterion(root, task, criterion, library, {}, context.tree, historicalAccepted, true, getBaseChangedCases, context.commit);
     issues.push(...evaluated.issues);
   }
   return [...new Set(issues)];
@@ -380,7 +399,8 @@ export async function evaluateFlow(root: string, id: string, task: FlowTask, opt
   const acceptanceConfirmed = acceptance !== undefined && acceptance.subject === expectedSubject(task, 'acceptance', acceptance.commit);
   const historicalAccepted = acceptanceConfirmed && options.ignoreAcceptance !== true;
   const requirement = [...task.confirmations].reverse().find(item => item.gate === 'requirements');
-  const context = await evaluationContext(root, id, task, options.ignoreAcceptance === true);
+  const snapshot = createFlowGitSnapshot(root, task.meta.base, undefined, id);
+  const context = await evaluationContext(root, id, task, snapshot, options.ignoreAcceptance === true);
   const currentTree = context.tree;
   if (context.warning) warnings.push(context.warning);
   if (task.preExistingIssue) warnings.push(task.preExistingIssue);
@@ -409,7 +429,7 @@ export async function evaluateFlow(root: string, id: string, task: FlowTask, opt
     const specIssues = await specMountIssues(root, task);
     if (specIssues.length) issues.push(specOverflowMessage(specIssues, referencedSpecPaths(task)));
   }
-  issues.push(...await processHygieneIssues(root, id, task, historicalAccepted));
+  issues.push(...await processHygieneIssues(root, id, task, historicalAccepted, snapshot));
   const library = await readCaseLibrary(root);
   issues.push(...library.issues);
   warnings.push(...library.warnings);
@@ -418,14 +438,26 @@ export async function evaluateFlow(root: string, id: string, task: FlowTask, opt
     specModules = (await readdir(path.join(root, '.tiller/specs/modules'), { withFileTypes: true }))
       .filter(entry => entry.isDirectory()).map(entry => entry.name);
   } catch { /* Commit format checks do not require module specs to exist. */ }
-  warnings.push(...await commitMessageWarnings(root, task.meta.base, specModules));
-  const branchWarning = await branchNameWarning(root, id);
-  if (branchWarning) warnings.push(branchWarning);
+  const status = await snapshotStatus(snapshot);
+  if (!(task.meta.base !== 'no-git' && status.ok && status.head === task.meta.base)) {
+    warnings.push(...await commitMessageWarnings(root, task.meta.base, specModules));
+  }
+  const branch = status.ok ? status.branch : null;
+  const branchIssue = branch ? branchNameIssue(branch, id) : null;
+  if (branchIssue) warnings.push(`${branchIssue}。`);
+  const changed = await changedFiles(root, task.meta.base, context.commit, snapshot);
+  let cachedBaseChangedCases: readonly GlobalCase[] | null = null;
+  const getBaseChangedCases = async (): Promise<readonly GlobalCase[]> => {
+    if (cachedBaseChangedCases === null) {
+      cachedBaseChangedCases = await changedCasesSinceBase(root, task.meta.base, library.cases, changed, snapshot);
+    }
+    return cachedBaseChangedCases;
+  };
   let matched = 0;
   const criteria: FlowCheck['criteria'] = [];
   for (const item of task.criteria) {
     const evaluated = await evaluateCriterion(root, task, item, library, options, currentTree,
-      historicalAccepted, task.verifications.length > 0, context.commit);
+      historicalAccepted, task.verifications.length > 0, getBaseChangedCases, context.commit);
     issues.push(...evaluated.issues);
     if (evaluated.covered) matched++;
     criteria.push({
@@ -457,9 +489,7 @@ export async function evaluateFlow(root: string, id: string, task: FlowTask, opt
       }
     }
   }
-  const changed = await changedFiles(root, task.meta.base, context.commit);
   if (!historicalAccepted && changed !== null) {
-    const branch = await currentBranch(root);
     const specs = changed.filter(relative => relative === '.tiller/specs' || relative.startsWith('.tiller/specs/'));
     if ((branch === 'main' || branch === 'master') && specs.length) {
       const shown = specs.slice(0, 5).join('、');
@@ -493,11 +523,11 @@ export async function evaluateFlow(root: string, id: string, task: FlowTask, opt
     warnings.push(writebackWarning(task, changed, library));
   }
   if (changedOutsideScope.length) issues.push(`改动超出范围：${changedOutsideScope.join('、')}`);
-  const weakened = await weakensTests(root, task.meta.base, context.commit);
+  const weakened = await weakensTests(root, task.meta.base, context.commit, snapshot);
   issues.push(...weakened.issues);
   warnings.push(...weakened.warnings);
   if (!historicalAccepted) {
-    const uncommitted = await scopedWorkingChanges(root, task.meta.scope, id);
+    const uncommitted = await scopedWorkingChanges(root, task.meta.scope, id, snapshot);
     if (uncommitted === null) warnings.push('未检测到可用 Git 提交，未提交改动检查已跳过。');
     else if (uncommitted.length) issues.push(`交付范围存在未提交改动：${uncommitted.join('、')}`);
   }
@@ -511,7 +541,7 @@ export async function evaluateFlow(root: string, id: string, task: FlowTask, opt
   const release = await releaseChecklist(root, {
     id, accepted: acceptanceConfirmed,
     ...(acceptance?.commit ? { acceptanceCommit: acceptance.commit } : {}), scope: task.meta.scope,
-  });
+  }, snapshot);
   const tracking = release.items.find(item => item.id === 'managed-entry-tracking');
   if (tracking?.status === 'fail') warnings.push(`${tracking.detail}（release 将阻断）`);
   const uniqueIssues = [...new Set(issues)];
