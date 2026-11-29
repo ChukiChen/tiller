@@ -4,10 +4,10 @@
   "title": "workspace 模式任务记录仅落管理仓 worktree",
   "type": "bugfix",
   "size": "small",
-  "stage": "已验证",
-  "stageReason": "验证有效，等待交付验收。",
+  "stage": "已验收",
+  "stageReason": "交付验收有效。",
   "createdAt": "2026-11-29T07:49:02.303Z",
-  "updatedAt": "2026-11-29T08:15:00.347Z",
+  "updatedAt": "2026-11-29T11:17:51.295Z",
   "base": "47b8c5016e8c8f20b4f8fd5d10d250e863dbfc78",
   "scope": [
     "src",
@@ -90,10 +90,16 @@
       "id": "acceptance",
       "name": "交付验收",
       "required": true,
-      "status": "pending",
-      "attempts": 0,
-      "updatedAt": "2026-11-29T07:49:02.303Z",
-      "summary": "待交付验收"
+      "status": "passed",
+      "attempts": 1,
+      "updatedAt": "2026-11-29T11:17:51.295Z",
+      "summary": "ChukiChen 已验收（8a1e1c70a7f3）",
+      "completedAt": "2026-11-29T11:17:51.295Z",
+      "evidence": {
+        "by": "ChukiChen",
+        "commit": "8a1e1c70a7f37a102d0eae59a954cbfa307bd882",
+        "subject": "f510bd94b5dc19a31f5073f6b09cceaa2f5b2803acc5349ccb6e1a671ca3c884"
+      }
     }
   ],
   "confirmations": [
@@ -105,6 +111,15 @@
       "commit": "47b8c5016e8c8f20b4f8fd5d10d250e863dbfc78",
       "subject": "387f5aa245b854e4fbf4c90c89d1fda4636b8ef2ec8a2db1207cdb71b2f12355",
       "at": "2026-11-29T07:51:03.331Z"
+    },
+    {
+      "gate": "acceptance",
+      "object": "当前交付（需求、设计、验证与提交）",
+      "quote": "确认验收，并提交推送关闭任务",
+      "by": "ChukiChen",
+      "commit": "8a1e1c70a7f37a102d0eae59a954cbfa307bd882",
+      "subject": "f510bd94b5dc19a31f5073f6b09cceaa2f5b2803acc5349ccb6e1a671ca3c884",
+      "at": "2026-11-29T11:17:51.295Z"
     }
   ],
   "verifications": [
@@ -165,11 +180,11 @@
       "id": "run-4",
       "criterion": "AC-3",
       "test": "test/task-worktrees.test.mjs::CASE-383 workspace 业务仓 worktree 目录内执行命令稳定解析回管理仓 worktree",
+      "command": "node '--test-name-pattern=^CASE-383 workspace 业务仓 worktree 目录内执行命令稳定解析回管理仓 worktree$' --test-reporter=./.tiller/local/verify-qgeZkj/reporter.mjs --test-reporter-destination=.tiller/local/verify-qgeZkj/report.jsonl test/task-worktrees.test.mjs",
+      "result": "passed",
       "cases": [
         "CASE-383"
       ],
-      "command": "node '--test-name-pattern=^CASE-383 workspace 业务仓 worktree 目录内执行命令稳定解析回管理仓 worktree$' --test-reporter=./.tiller/local/verify-qgeZkj/reporter.mjs --test-reporter-destination=.tiller/local/verify-qgeZkj/report.jsonl test/task-worktrees.test.mjs",
-      "result": "passed",
       "exitCode": 0,
       "commit": "eed706d189ef23706fed761ad992720f2b66b638",
       "at": "2026-11-29T08:15:00.347Z",
