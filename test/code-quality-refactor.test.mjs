@@ -123,7 +123,9 @@ test('CASE-366 flow.ts 拆分后保持全部导出 API 兼容且单文件显著�
     assert.equal(typeof flow[name], 'function', `dist/flow.js missing export ${name}`);
   }
 
-  // Verify modular split by responsibility without enforcing an arbitrary fixed line-count ceiling.
+  // Verify modular split by responsibility and delegation without an arbitrary fixed line-count ceiling.
+  const flowSource = readFileSync(join(repository, 'src/flow.ts'), 'utf8');
+  assert.match(flowSource, /from '\.\/flow-metrics\.js'/u, 'src/flow.ts should delegate metrics to flow-metrics.ts');
   for (const subModule of ['flow-types.ts', 'flow-doc.ts', 'flow-git.ts', 'flow-check.ts', 'flow-verify.ts', 'flow-stages.ts', 'flow-metrics.ts']) {
     const content = readFileSync(join(repository, 'src', subModule), 'utf8');
     assert.ok(content.length > 0, `missing ${subModule}`);
