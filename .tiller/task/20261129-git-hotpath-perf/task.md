@@ -97,8 +97,10 @@
 | 部分 | 确认人 | 时间 | 短提交 | 原话 |
 | --- | --- | --- | --- | --- |
 | 需求 | ChukiChen | 2026-11-29T02:25:51.696Z | 2501a842a19a | 确认需求与设计，20261129-test-speed-optimization 清理掉 |
+| 设计 | ChukiChen | 2026-11-29T02:25:54.312Z | 01a2658022f3 | 确认需求与设计，20261129-test-speed-optimization 清理掉 |
 
 <!-- tiller-confirm:v1 {"gate":"requirements","object":"需求正文（目标、范围与验收条件）","subject":"c28ffe2611f969ede179c33b9e1061d8b40b2cb5a0d7f3e2ef695f4764c3bb98","commit":"2501a842a19aeeb4a0c22af992ce62228448f2f4","by":"ChukiChen","quote":"确认需求与设计，20261129-test-speed-optimization 清理掉","at":"2026-11-29T02:25:51.696Z"} -->
+<!-- tiller-confirm:v1 {"gate":"design","object":"设计正文","subject":"b2f54e814eaeba1698c74588cfc17d65f2f48ffdab2400a1222f98edf98106c9","commit":"01a2658022f351f1f5c06c24286887dd5ddd29b8","by":"ChukiChen","quote":"确认需求与设计，20261129-test-speed-optimization 清理掉","at":"2026-11-29T02:25:54.312Z"} -->
 
 ## 验证
 
