@@ -175,6 +175,33 @@ PR/MR 与初始化合入状态以平台可重建事实为准。创建任务交�
 
 详细需求与验收条件见 [spec-sync-gate.md](spec-sync-gate.md)。4 类代码任务（`feature`/`improvement`/`bugfix`/`migration`）在需求确认、检查与验收时须关联稳定全局规格或显式声明不改需求规格及理由；引用模块专题规格时须先在模块主需求补挂索引与摘要；`standard` 代码任务在设计确认、检查与验收时须同步更新对应模块主设计（或顶层设计）且内容非空壳，或显式声明不改模块设计及理由。
 
+## 专题规格索引
+
+以下专题规格归属工作流模块，按文件名排序，各自承载独立验收条件与细化约束：
+
+- [父 shell 目录下的 abandon 可重试与流程卫生](abandon-parent-cwd-pack.md)
+- [验收条件编号与需求文件导入](ac-criteria-link.md)
+- [验收自检回显耗时与人工基线及交付汇报指引](acceptance-effort-prompt.md)
+- [任务执行耗时、人工基线与效能统计](ai-efficiency-metrics.md)
+- [代码质量优化：Windows 路径修复、公共抽离与流程模块拆分](code-quality-refactor.md)
+- [狗粮卫生六项](dogfood-hygiene.md)
+- [流程稳定执行](flow-exec-stability.md)
+- [GitHub 推送优先令牌化推送](git-push-prefer.md)
+- [合入后不变式与入口收口](hygiene-invariants.md)
+- [任务生命周期核对](lifecycle-truth.md)
+- [收尾只清理本机并保持共享记录不变](no-close-materialize.md)
+- [需求章节标题统一为使用场景](req-scene-heading.md)
+- [启动、确认与需求软摩擦根因修复](soft-friction-rootfixes.md)
+- [初始化工作树落盘与验证基线卫生](soft-friction2-init-verify.md)
+- [代码任务全局规格与模块设计同步强门禁](spec-sync-gate.md)
+- [任务规格溢出门禁](specs-overflow-gate.md)
+- [Surefire 默认报告与放弃只清本机](surefire-abandon.md)
+- [任务状态文件、类型环节矩阵与统计命令](task-state-stats.md)
+- [Windows 与全新克隆初始化卫生](windows-fresh-hygiene.md)
+- [Windows 孤立回车与 Maven 启动残余硬化](windows-residual-hardening.md)
+- [多仓库模式任务记录仅落管理仓工作树](workspace-single-task-record.md)
+- [任务工作树作为任务真相源](worktree-task-truth.md)
+
 ## 验收条件
 
 - AC-1: rules、usage、CASE 与测试说明新建用例关联需求 specs 的 `AC-n`，历史 `无`/`task#AC` 保持可读，版本保持 0.5.0
