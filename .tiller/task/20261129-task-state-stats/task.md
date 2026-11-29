@@ -224,6 +224,66 @@
 - 提交：46bc126848ff
 - 时间：2026-11-29T06:55:30.733Z
 
+### run-11
+<!-- tiller-verify:v1 {"command":"node '\u002d\u002dtest-name-pattern=^CASE-376 start 生成纯人读 task\\.md 与按 11 类任务冻结 stages 的 state\\.json$' \u002d\u002dtest-reporter=./.tiller/local/verify-JLZ3bK/reporter.mjs \u002d\u002dtest-reporter-destination=.tiller/local/verify-JLZ3bK/report.jsonl test/task-state-stats.test.mjs","exitCode":0,"tree":"98e08abb1dab0ec173abaddb561f8f76d485e8ee4b9eb0d4d407e35cc276182d","commit":"92980e47da439dd205324343d605b95210c09fb5"} -->
+- 条件：AC-1
+- 测试：test/task-state-stats.test.mjs::CASE-376 start 生成纯人读 task.md 与按 11 类任务冻结 stages 的 state.json
+- 用例：CASE-376
+- 结果：passed
+- 来源：executed
+- 核实：已核实
+- 日志：.tiller/local/20261129-task-state-stats/logs/run-11.log
+- 提交：92980e47da43
+- 时间：2026-11-29T06:56:13.012Z
+
+### run-12
+<!-- tiller-verify:v1 {"command":"node '\u002d\u002dtest-name-pattern=^CASE-377 状态写操作只更新 state\\.json 且 check/resume 实时校验正文与代码防伪$' \u002d\u002dtest-reporter=./.tiller/local/verify-ASXMqY/reporter.mjs \u002d\u002dtest-reporter-destination=.tiller/local/verify-ASXMqY/report.jsonl test/task-state-stats.test.mjs","exitCode":0,"tree":"98e08abb1dab0ec173abaddb561f8f76d485e8ee4b9eb0d4d407e35cc276182d","commit":"92980e47da439dd205324343d605b95210c09fb5"} -->
+- 条件：AC-2
+- 测试：test/task-state-stats.test.mjs::CASE-377 状态写操作只更新 state.json 且 check/resume 实时校验正文与代码防伪
+- 用例：CASE-377
+- 结果：passed
+- 来源：executed
+- 核实：已核实
+- 日志：.tiller/local/20261129-task-state-stats/logs/run-12.log
+- 提交：92980e47da43
+- 时间：2026-11-29T06:56:35.321Z
+
+### run-13
+<!-- tiller-verify:v1 {"command":"node '\u002d\u002dtest-name-pattern=^CASE-378 11 种任务类型按各自必需环节执行门禁与验收$' \u002d\u002dtest-reporter=./.tiller/local/verify-uEVM5n/reporter.mjs \u002d\u002dtest-reporter-destination=.tiller/local/verify-uEVM5n/report.jsonl test/task-state-stats.test.mjs","exitCode":0,"tree":"98e08abb1dab0ec173abaddb561f8f76d485e8ee4b9eb0d4d407e35cc276182d","commit":"92980e47da439dd205324343d605b95210c09fb5"} -->
+- 条件：AC-3
+- 测试：test/task-state-stats.test.mjs::CASE-378 11 种任务类型按各自必需环节执行门禁与验收
+- 用例：CASE-378
+- 结果：passed
+- 来源：executed
+- 核实：已核实
+- 日志：.tiller/local/20261129-task-state-stats/logs/run-13.log
+- 提交：92980e47da43
+- 时间：2026-11-29T06:56:47.878Z
+
+### run-14
+<!-- tiller-verify:v1 {"command":"node '\u002d\u002dtest-name-pattern=^CASE-380 resume 与 stats 消费 state\\.json、跳过旧目录并支持多维筛选与报错$' \u002d\u002dtest-reporter=./.tiller/local/verify-nsG3Kf/reporter.mjs \u002d\u002dtest-reporter-destination=.tiller/local/verify-nsG3Kf/report.jsonl test/task-state-stats.test.mjs","exitCode":0,"tree":"98e08abb1dab0ec173abaddb561f8f76d485e8ee4b9eb0d4d407e35cc276182d","commit":"92980e47da439dd205324343d605b95210c09fb5"} -->
+- 条件：AC-4
+- 测试：test/task-state-stats.test.mjs::CASE-380 resume 与 stats 消费 state.json、跳过旧目录并支持多维筛选与报错
+- 用例：CASE-380
+- 结果：passed
+- 来源：executed
+- 核实：已核实
+- 日志：.tiller/local/20261129-task-state-stats/logs/run-14.log
+- 提交：92980e47da43
+- 时间：2026-11-29T06:57:22.542Z
+
+### run-15
+<!-- tiller-verify:v1 {"command":"node '\u002d\u002dtest-name-pattern=^CASE-379 文档、受管资源与全量测试契约保持一致且版本维持 0\\.5\\.0$' \u002d\u002dtest-reporter=./.tiller/local/verify-xtg7qj/reporter.mjs \u002d\u002dtest-reporter-destination=.tiller/local/verify-xtg7qj/report.jsonl test/task-state-stats.test.mjs","exitCode":0,"tree":"98e08abb1dab0ec173abaddb561f8f76d485e8ee4b9eb0d4d407e35cc276182d","commit":"92980e47da439dd205324343d605b95210c09fb5"} -->
+- 条件：AC-5
+- 测试：test/task-state-stats.test.mjs::CASE-379 文档、受管资源与全量测试契约保持一致且版本维持 0.5.0
+- 用例：CASE-379
+- 结果：passed
+- 来源：executed
+- 核实：已核实
+- 日志：.tiller/local/20261129-task-state-stats/logs/run-15.log
+- 提交：92980e47da43
+- 时间：2026-11-29T06:57:33.525Z
+
 ## 自检
 
 交付前运行 check；验收后运行 accept。
