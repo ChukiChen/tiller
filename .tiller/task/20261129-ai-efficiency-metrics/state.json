@@ -4,10 +4,10 @@
   "title": "状态文件新增执行耗时、人工基线与效能统计",
   "type": "feature",
   "size": "standard",
-  "stage": "设计已确认",
-  "stageReason": "设计确认有效，等待验证。",
+  "stage": "已验收",
+  "stageReason": "交付验收有效。",
   "createdAt": "2026-11-29T12:00:17.685Z",
-  "updatedAt": "2026-11-29T12:39:55.116Z",
+  "updatedAt": "2026-11-29T12:46:48.024Z",
   "base": "670e7e4cc58ee8bb5498b9189855084b9d1ebfdf",
   "scope": [
     "src",
@@ -55,19 +55,30 @@
       "id": "cases",
       "name": "用例设计",
       "required": true,
-      "status": "pending",
+      "status": "passed",
       "attempts": 0,
       "updatedAt": "2026-11-29T12:00:17.685Z",
-      "summary": "待补充全局用例"
+      "summary": "全部 4 条 AC 已关联全局用例",
+      "evidence": {
+        "coveredCriteria": 4,
+        "totalCriteria": 4
+      }
     },
     {
       "id": "verify",
       "name": "测试验证",
       "required": true,
-      "status": "pending",
-      "attempts": 0,
-      "updatedAt": "2026-11-29T12:00:17.685Z",
-      "summary": "待执行验证"
+      "status": "passed",
+      "attempts": 8,
+      "updatedAt": "2026-11-29T12:44:18.972Z",
+      "completedAt": "2026-11-29T12:44:18.972Z",
+      "summary": "4/4 条 AC 验证通过并核实",
+      "evidence": {
+        "coveredCriteria": 4,
+        "totalCriteria": 4,
+        "runs": 8,
+        "tree": "2c37d4626a072274a142ab7c536a95025dc7fbc763522194bfb61a6e31a3bed9"
+      }
     },
     {
       "id": "review",
@@ -82,10 +93,16 @@
       "id": "acceptance",
       "name": "交付验收",
       "required": true,
-      "status": "pending",
-      "attempts": 0,
-      "updatedAt": "2026-11-29T12:00:17.685Z",
-      "summary": "待交付验收"
+      "status": "passed",
+      "attempts": 1,
+      "updatedAt": "2026-11-29T12:46:48.024Z",
+      "summary": "ChukiChen 已验收（52be86f6117f）",
+      "completedAt": "2026-11-29T12:46:48.024Z",
+      "evidence": {
+        "by": "ChukiChen",
+        "commit": "52be86f6117f4be7b49593c68c5923760d4c93fc",
+        "subject": "1fd5f95a42dbb77a7261512329c03c2c77e9ff0e0af1fb0771c5c3042183c040"
+      }
     }
   ],
   "confirmations": [
@@ -106,9 +123,155 @@
       "commit": "dbacd3a17a4e8f4301b96f7ac770b8c5fcbc27ab",
       "subject": "f4b057cd8936cc26f39148a58aaaca0c803190becb848bee69329fc9b252bffa",
       "at": "2026-11-29T12:39:55.116Z"
+    },
+    {
+      "gate": "acceptance",
+      "object": "当前交付（需求、设计、验证与提交）",
+      "quote": "",
+      "by": "ChukiChen",
+      "commit": "52be86f6117f4be7b49593c68c5923760d4c93fc",
+      "subject": "1fd5f95a42dbb77a7261512329c03c2c77e9ff0e0af1fb0771c5c3042183c040",
+      "at": "2026-11-29T12:46:48.024Z"
     }
   ],
-  "verifications": [],
+  "verifications": [
+    {
+      "id": "run-1",
+      "criterion": "AC-1",
+      "test": "test/ai-efficiency-metrics.test.mjs::CASE-384 verify 记录精确 durationMs 且 state.json 自动维护闭环 timing",
+      "command": "node '--test-name-pattern=^CASE-384 verify 记录精确 durationMs 且 state\\.json 自动维护闭环 timing$' --test-reporter=./.tiller/local/verify-sapPSZ/reporter.mjs --test-reporter-destination=.tiller/local/verify-sapPSZ/report.jsonl test/ai-efficiency-metrics.test.mjs",
+      "result": "passed",
+      "cases": [
+        "CASE-384"
+      ],
+      "exitCode": 0,
+      "commit": "35b408dd08516d75c50597705754a4cf115bf645",
+      "at": "2026-11-29T12:42:28.635Z",
+      "tree": "aaf6fbd1621d1e6007be71e6e0612b5f9623d9e50f6b80c9c8136ae5a60a4600",
+      "source": "executed",
+      "evidence": "verified",
+      "log": ".tiller/local/20261129-ai-efficiency-metrics/logs/run-1.log"
+    },
+    {
+      "id": "run-2",
+      "criterion": "AC-2",
+      "test": "test/ai-efficiency-metrics.test.mjs::CASE-385 多维度人工基线自动计算与 complexity/estimate 人工强制覆盖",
+      "command": "node '--test-name-pattern=^CASE-385 多维度人工基线自动计算与 complexity/estimate 人工强制覆盖$' --test-reporter=./.tiller/local/verify-e1zGOh/reporter.mjs --test-reporter-destination=.tiller/local/verify-e1zGOh/report.jsonl test/ai-efficiency-metrics.test.mjs",
+      "result": "passed",
+      "cases": [
+        "CASE-385"
+      ],
+      "exitCode": 0,
+      "commit": "35b408dd08516d75c50597705754a4cf115bf645",
+      "at": "2026-11-29T12:42:40.475Z",
+      "tree": "aaf6fbd1621d1e6007be71e6e0612b5f9623d9e50f6b80c9c8136ae5a60a4600",
+      "source": "executed",
+      "evidence": "verified",
+      "log": ".tiller/local/20261129-ai-efficiency-metrics/logs/run-2.log"
+    },
+    {
+      "id": "run-3",
+      "criterion": "AC-3",
+      "test": "test/ai-efficiency-metrics.test.mjs::CASE-386 check 严格只读且向后兼容历史 state.json 并满足记录安全",
+      "command": "node '--test-name-pattern=^CASE-386 check 严格只读且向后兼容历史 state\\.json 并满足记录安全$' --test-reporter=./.tiller/local/verify-2uD8uw/reporter.mjs --test-reporter-destination=.tiller/local/verify-2uD8uw/report.jsonl test/ai-efficiency-metrics.test.mjs",
+      "result": "passed",
+      "cases": [
+        "CASE-386"
+      ],
+      "exitCode": 0,
+      "commit": "35b408dd08516d75c50597705754a4cf115bf645",
+      "at": "2026-11-29T12:42:52.168Z",
+      "tree": "aaf6fbd1621d1e6007be71e6e0612b5f9623d9e50f6b80c9c8136ae5a60a4600",
+      "source": "executed",
+      "evidence": "verified",
+      "log": ".tiller/local/20261129-ai-efficiency-metrics/logs/run-3.log"
+    },
+    {
+      "id": "run-4",
+      "criterion": "AC-4",
+      "test": "test/ai-efficiency-metrics.test.mjs::CASE-387 tiller stats 汇总耗时、人工基线、节省工时与执行加速比",
+      "command": "node '--test-name-pattern=^CASE-387 tiller stats 汇总耗时、人工基线、节省工时与执行加速比$' --test-reporter=./.tiller/local/verify-2oFfEx/reporter.mjs --test-reporter-destination=.tiller/local/verify-2oFfEx/report.jsonl test/ai-efficiency-metrics.test.mjs",
+      "result": "passed",
+      "cases": [
+        "CASE-387"
+      ],
+      "exitCode": 0,
+      "commit": "35b408dd08516d75c50597705754a4cf115bf645",
+      "at": "2026-11-29T12:43:02.969Z",
+      "tree": "aaf6fbd1621d1e6007be71e6e0612b5f9623d9e50f6b80c9c8136ae5a60a4600",
+      "source": "executed",
+      "evidence": "verified",
+      "log": ".tiller/local/20261129-ai-efficiency-metrics/logs/run-4.log"
+    },
+    {
+      "id": "run-5",
+      "criterion": "AC-1",
+      "test": "test/ai-efficiency-metrics.test.mjs::CASE-384 verify 记录精确 durationMs 且 state.json 自动维护闭环 timing",
+      "command": "node '--test-name-pattern=^CASE-384 verify 记录精确 durationMs 且 state\\.json 自动维护闭环 timing$' --test-reporter=./.tiller/local/verify-76aUcF/reporter.mjs --test-reporter-destination=.tiller/local/verify-76aUcF/report.jsonl test/ai-efficiency-metrics.test.mjs",
+      "result": "passed",
+      "cases": [
+        "CASE-384"
+      ],
+      "exitCode": 0,
+      "commit": "52be86f6117f4be7b49593c68c5923760d4c93fc",
+      "at": "2026-11-29T12:43:44.786Z",
+      "tree": "2c37d4626a072274a142ab7c536a95025dc7fbc763522194bfb61a6e31a3bed9",
+      "source": "executed",
+      "evidence": "verified",
+      "log": ".tiller/local/20261129-ai-efficiency-metrics/logs/run-5.log"
+    },
+    {
+      "id": "run-6",
+      "criterion": "AC-2",
+      "test": "test/ai-efficiency-metrics.test.mjs::CASE-385 多维度人工基线自动计算与 complexity/estimate 人工强制覆盖",
+      "command": "node '--test-name-pattern=^CASE-385 多维度人工基线自动计算与 complexity/estimate 人工强制覆盖$' --test-reporter=./.tiller/local/verify-In7lw8/reporter.mjs --test-reporter-destination=.tiller/local/verify-In7lw8/report.jsonl test/ai-efficiency-metrics.test.mjs",
+      "result": "passed",
+      "cases": [
+        "CASE-385"
+      ],
+      "exitCode": 0,
+      "commit": "52be86f6117f4be7b49593c68c5923760d4c93fc",
+      "at": "2026-11-29T12:43:56.434Z",
+      "tree": "2c37d4626a072274a142ab7c536a95025dc7fbc763522194bfb61a6e31a3bed9",
+      "source": "executed",
+      "evidence": "verified",
+      "log": ".tiller/local/20261129-ai-efficiency-metrics/logs/run-6.log"
+    },
+    {
+      "id": "run-7",
+      "criterion": "AC-3",
+      "test": "test/ai-efficiency-metrics.test.mjs::CASE-386 check 严格只读且向后兼容历史 state.json 并满足记录安全",
+      "command": "node '--test-name-pattern=^CASE-386 check 严格只读且向后兼容历史 state\\.json 并满足记录安全$' --test-reporter=./.tiller/local/verify-Abd5hL/reporter.mjs --test-reporter-destination=.tiller/local/verify-Abd5hL/report.jsonl test/ai-efficiency-metrics.test.mjs",
+      "result": "passed",
+      "cases": [
+        "CASE-386"
+      ],
+      "exitCode": 0,
+      "commit": "52be86f6117f4be7b49593c68c5923760d4c93fc",
+      "at": "2026-11-29T12:44:08.162Z",
+      "tree": "2c37d4626a072274a142ab7c536a95025dc7fbc763522194bfb61a6e31a3bed9",
+      "source": "executed",
+      "evidence": "verified",
+      "log": ".tiller/local/20261129-ai-efficiency-metrics/logs/run-7.log"
+    },
+    {
+      "id": "run-8",
+      "criterion": "AC-4",
+      "test": "test/ai-efficiency-metrics.test.mjs::CASE-387 tiller stats 汇总耗时、人工基线、节省工时与执行加速比",
+      "command": "node '--test-name-pattern=^CASE-387 tiller stats 汇总耗时、人工基线、节省工时与执行加速比$' --test-reporter=./.tiller/local/verify-W33lsz/reporter.mjs --test-reporter-destination=.tiller/local/verify-W33lsz/report.jsonl test/ai-efficiency-metrics.test.mjs",
+      "result": "passed",
+      "cases": [
+        "CASE-387"
+      ],
+      "exitCode": 0,
+      "commit": "52be86f6117f4be7b49593c68c5923760d4c93fc",
+      "at": "2026-11-29T12:44:18.972Z",
+      "tree": "2c37d4626a072274a142ab7c536a95025dc7fbc763522194bfb61a6e31a3bed9",
+      "source": "executed",
+      "evidence": "verified",
+      "log": ".tiller/local/20261129-ai-efficiency-metrics/logs/run-8.log"
+    }
+  ],
   "review": null,
   "closures": []
 }
