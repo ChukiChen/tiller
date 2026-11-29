@@ -121,39 +121,28 @@ test('CASE-201 verification records keep a concise human summary and a complete 
   const verified = success(cli(root, 'verify', id, '--criterion', 'AC-1',
     '--test', 'test/value.test.mjs::CASE-001 value behavior'));
   const content = read(taskRecordRoot(root, id), taskFile(id));
-  assert.doesNotMatch(content, /<!-- tiller-verify:v1|^## 验证$|--test-reporter=/mu);
+  assert.doesNotMatch(content, /<!-- tiller-verify:v1/u);
+  assert.doesNotMatch(content, /^## 验证$/mu);
+  assert.doesNotMatch(content, /^- (?:命令|退出码|代码树摘要)：/mu);
+  assert.doesNotMatch(content, /--test-reporter=|verify-[^/]+\/reporter\.mjs/u);
   const state = JSON.parse(read(taskRecordRoot(root, id), `.tiller/task/${id}/state.json`));
   assert.equal(state.verifications.length, 1);
   const entry = state.verifications[0];
-  assert.deepEqual({
-    id: entry.id,
-    criterion: entry.criterion,
-    test: entry.test,
-    cases: entry.cases,
-    command: entry.command,
-    result: entry.result,
-    exitCode: entry.exitCode,
-    source: entry.source,
-    evidence: entry.evidence,
-    tree: entry.tree,
-    commit: entry.commit,
-    log: entry.log,
-  }, {
-    id: 'run-1',
-    criterion: 'AC-1',
-    test: 'test/value.test.mjs::CASE-001 value behavior',
-    cases: [added.id],
-    command: verified.entries[0].command,
-    result: 'passed',
-    exitCode: 0,
-    source: 'executed',
-    evidence: 'verified',
-    tree: verified.entries[0].tree,
-    commit: verified.commit,
-    log: `.tiller/local/${id}/logs/run-1.log`,
-  });
+  assert.equal(entry.id, 'run-1');
+  assert.equal(entry.criterion, 'AC-1');
+  assert.equal(entry.test, 'test/value.test.mjs::CASE-001 value behavior');
+  assert.deepEqual(entry.cases, [added.id]);
+  assert.equal(entry.command, verified.entries[0].command);
+  assert.equal(entry.result, 'passed');
+  assert.equal(entry.exitCode, 0);
+  assert.equal(entry.source, 'executed');
+  assert.equal(entry.evidence, 'verified');
+  assert.equal(entry.tree, verified.entries[0].tree);
+  assert.equal(entry.commit, verified.commit);
+  assert.equal(entry.log, `.tiller/local/${id}/logs/run-1.log`);
   assert.match(entry.commit, /^[a-f0-9]{40}$/u);
   assert.match(entry.at, /^\d{4}-\d{2}-\d{2}T/u);
+  assert.equal(state.stages.find(item => item.id === 'verify').status, 'passed');
   assert.equal(verified.log, `.tiller/local/${id}/logs/run-1.log`);
   assert.ok(existsSync(join(taskRecordRoot(root, id), verified.log)));
   assert.equal(success(cli(root, 'check', id)).ready, true);

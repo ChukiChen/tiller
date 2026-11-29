@@ -188,12 +188,20 @@ test('CASE-001 CASE-066 small flow produces one task file and records verified a
   assert.match(content, /^### 验收条件$/mu);
   const state = JSON.parse(read(taskRecordRoot(root, id), `.tiller/task/${id}/state.json`));
   assert.equal(state.version, 2);
+  assert.equal(state.id, id);
+  assert.equal(state.type, 'feature');
+  assert.equal(state.size, 'small');
   assert.equal(state.stage, '已验收');
   assert.equal(state.confirmations.length, 2);
+  assert.equal(state.confirmations.find(item => item.gate === 'requirements').by, 'Tiller Test');
   assert.equal(state.confirmations.find(item => item.gate === 'requirements').quote, '确认这个范围和验收条件');
+  assert.equal(state.confirmations.find(item => item.gate === 'acceptance').by, '验收人');
   assert.equal(state.confirmations.find(item => item.gate === 'acceptance').quote, '');
   assert.match(state.verifications[0].tree, /^[a-f0-9]{64}$/u);
   assert.deepEqual(state.verifications[0].cases, ['CASE-001']);
+  assert.equal(state.verifications[0].result, 'passed');
+  assert.equal(state.verifications[0].evidence, 'verified');
+  assert.equal(state.stages.find(item => item.id === 'acceptance').status, 'passed');
   assert.deepEqual(readdirSync(join(taskRecordRoot(root, id), '.tiller/task', id)).sort(), ['state.json', 'task.md']);
   assert.equal(existsSync(join(taskRecordRoot(root, id), '.tiller/task', id, 'reviews')), false);
   assert.equal(existsSync(join(taskRecordRoot(root, id), '.tiller/task', id, 'verification')), false);
@@ -278,12 +286,15 @@ test('CASE-060 CASE-062 structured task template validates written requirements 
   assert.equal('quote' in confirmed, false);
   const content = read(root, task(root, id));
   assert.doesNotMatch(content, /<!-- tiller-confirm:v1|^## 确认$/mu);
+  assert.doesNotMatch(content, /^- 用户原话：/mu);
   const state = JSON.parse(read(taskRecordRoot(root, id), `.tiller/task/${id}/state.json`));
   const [record] = state.confirmations;
+  assert.equal(record.gate, 'requirements');
   assert.equal(record.by, 'Tiller Test');
   assert.equal(record.quote, '');
   assert.equal(record.subject, confirmed.subject);
   assert.equal(record.commit, confirmed.commit);
+  assert.equal(state.stages.find(item => item.id === 'requirements').status, 'passed');
 
   const second = '20261022-explicit-confirmer';
   success(cli(root, 'start', second, '--title', 'Explicit confirmer', '--requirement', 'Record the named confirmer.',
@@ -292,9 +303,10 @@ test('CASE-060 CASE-062 structured task template validates written requirements 
   assert.equal(explicit.by, 'Product Owner');
   const explicitState = JSON.parse(read(taskRecordRoot(root, second), `.tiller/task/${second}/state.json`));
   assert.equal(explicitState.confirmations[0].by, 'Product Owner');
+  assert.equal(explicitState.stages.find(item => item.id === 'requirements').evidence.by, 'Product Owner');
 });
 
-test('CASE-204 confirmations persist complete structured records in state.json', async t => {
+test('CASE-204 confirmations render a compact table with a complete machine sidecar', async t => {
   const root = await project(t);
   const id = '20261024-confirmation-table';
   success(cli(root, 'start', id, '--title', 'Compact confirmation', '--requirement', 'Keep confirmations readable.',
@@ -342,7 +354,7 @@ test('CASE-063 requirement and design confirmations use independent digests', as
   assert.equal(afterRequirements.confirmations.find(item => item.gate === 'requirements').confirmed, false);
 });
 
-test('CASE-064 legacy comment-only tasks without state.json fail explicitly while skipped in lists', async t => {
+test('CASE-064 historical task text and criteria remain readable', async t => {
   const root = await project(t);
   const id = '20261022-legacy-confirmation';
   put(root, `.tiller/task/${id}/task.md`, [

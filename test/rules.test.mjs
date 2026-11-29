@@ -651,7 +651,7 @@ test('CASE-314 0.5.0 发布契约与完整质量门禁保持覆盖', () => {
   assert.match(smoke, /Package smoke passed/u);
 });
 
-test('CASE-163 legacy comment-only tasks are skipped cleanly without fabricating state.json', t => {
+test('CASE-163 recent accepted tasks are closed without fabricating legacy acceptance', t => {
   const root = fixture(t);
   success(cli(root, 'init'));
   const ids = [

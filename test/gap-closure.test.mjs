@@ -234,6 +234,7 @@ test('CASE-189 upgrade adopts managed content and plan attach links an existing 
   const state = JSON.parse(read(taskRecordRoot(root, id), `.tiller/task/${id}/state.json`));
   assert.equal(state.plan, '20261024-attach-plan');
   assert.equal(state.item, 'P-1');
+  assert.doesNotMatch(read(taskRecordRoot(root, id), `.tiller/task/${id}/task.md`), /^## 规划$/mu);
   const status = success(cli(root, 'plan', 'status', '20261024-attach-plan'));
   assert.deepEqual(status.items[0].tasks.map(item => item.id), [id]);
   assert.equal(success(cli(root, 'plan', 'attach', id, '--plan', '20261024-attach-plan', '--item', 'P-1')).changed, false);

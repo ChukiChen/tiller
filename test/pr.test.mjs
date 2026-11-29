@@ -672,6 +672,7 @@ test('CASE-359 verify numbers after the maximum run and PR marks only the curren
   assert.equal(second.status, 0, second.stderr || JSON.stringify(second.data));
   const currentState = JSON.parse(read(checkout, statePath));
   assert.deepEqual(currentState.verifications.map(item => item.id), ['run-5', 'run-6']);
+  assert.equal(currentState.verifications[1].result, 'passed');
 
   commitAll(checkout, 'test(workflow): 当前验证夹具');
   acceptTaskForPr(checkout, id);
