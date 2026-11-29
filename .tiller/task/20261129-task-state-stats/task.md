@@ -98,9 +98,11 @@
 | --- | --- | --- | --- | --- |
 | 需求 | ChukiChen | 2026-11-29T07:17:16.349Z | 9f7030a9731b | 同意将 scripts/package-smoke.mjs 与 .tiller/project.json 纳入本次任务范围 |
 | 设计 | ChukiChen | 2026-11-29T07:17:17.479Z | 45b29dd7c860 | 同意扩展范围以同步打包冒烟清单与受管文件摘要 |
+| 交付验收 | ChukiChen | 2026-11-29T07:42:02.908Z | b4f268ac0b2d | 交付验收 |
 
 <!-- tiller-confirm:v1 {"gate":"requirements","object":"需求正文（目标、范围与验收条件）","subject":"547628f3548fec0183e1fbd24ebecc6d428f4763211516eb88e784e5437f56fb","commit":"9f7030a9731b61ebc57f47b4aeea0afcea088d51","by":"ChukiChen","quote":"同意将 scripts/package-smoke.mjs 与 .tiller/project.json 纳入本次任务范围","at":"2026-11-29T07:17:16.349Z"} -->
 <!-- tiller-confirm:v1 {"gate":"design","object":"设计正文","subject":"c9f7c8d3beabe0a0217b74d87e974d8c5734c26a4a54c7a72da185cecde051b6","commit":"45b29dd7c8607687ee40b6403a09b23b4590d700","by":"ChukiChen","quote":"同意扩展范围以同步打包冒烟清单与受管文件摘要","at":"2026-11-29T07:17:17.479Z"} -->
+<!-- tiller-confirm:v1 {"gate":"acceptance","object":"当前交付（需求、设计、验证与提交）","subject":"db8e655d69f887c9fac941bf7bdff3c27f867be90f16d9ec8d54c19213e840a0","commit":"b4f268ac0b2de4cf6fb19f7a3fcba1da0fec34c3","by":"ChukiChen","quote":"交付验收","at":"2026-11-29T07:42:02.908Z"} -->
 
 ## 验证
 
