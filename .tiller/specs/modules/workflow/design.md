@@ -122,3 +122,16 @@ init 在创建目标目录、分支、worktree 或提交前先确认 PATH 上可
 ## 17. 全局规格与模块设计同步强门禁
 
 详细设计见 [spec-sync-gate-design.md](spec-sync-gate-design.md)。在 `TaskState` 增加可选 `specSync`（`requirements`/`design` 各自记录 `{ exempt: true, reason }`，未设置时不改变历史确认哈希），由 `start` 提示不阻断，在 `confirm`/`check`/`accept` 统一执行三项机械门禁：① 4 类代码任务须挂载稳定 specs 或显式需求豁免（`SPEC_SYNC_REQUIRED`）；② 模块专题 specs 须在同模块主 `requirements.md` 挂链（`SPEC_TOPIC_UNLINKED`）；③ `standard` 代码任务须同步更新对应模块主 `design.md`（非空壳且相对基线有变更）或显式设计豁免（`DESIGN_SYNC_REQUIRED`）。`check` 保持严格只读并修复 `--requirement-file` 跳过未回写提示的盲区，已验收历史任务不追溯阻断。
+
+## 专题设计索引
+
+以下专题设计归属工作流模块，按文件名排序，补充各专项方案细节：
+
+- [父 shell cwd 下的 abandon 可重试与流程卫生设计](abandon-parent-cwd-pack-design.md)
+- [任务执行耗时、人工基线与效能统计设计](ai-efficiency-metrics-design.md)
+- [初始化 worktree 落盘与 verify 基线卫生设计要点](soft-friction2-init-verify-design.md)
+- [代码任务全局规格与模块设计同步强门禁设计](spec-sync-gate-design.md)
+- [Surefire 默认报告与 abandon 只清本机设计](surefire-abandon-design.md)
+- [任务状态文件、类型环节矩阵与统计命令设计](task-state-stats-design.md)
+- [Windows 与 fresh clone 初始化卫生设计](windows-fresh-hygiene-design.md)
+- [Windows 孤立 CR 与 Maven 启动残余硬化设计](windows-residual-hardening-design.md)
