@@ -16,10 +16,12 @@ import {
 } from './test-output.js';
 import type { ProjectMetadata } from './types.js';
 import {
-  assertTaskOpen, designSubject, flowResult, readTask, renderTask, requiresDesign, retryStopMessage, retryStops,
-  safeInput, sectionBody, testLabel, testReference, text, writeTask,
+  assertTaskOpen, designSubject, flowResult, readTask, renderTaskState, requiresDesign, retryStopMessage, retryStops,
+  safeInput, testLabel, testReference, text, writeTaskState,
 } from './flow-doc.js';
+import { evaluateTaskStages } from './flow-check.js';
 import { commitTaskRecords, createFlowGitSnapshot, readGitStatus, testExists, treeDigest } from './flow-git.js';
+import { bumpStageAttempt } from './flow-stages.js';
 import type { FlowResult, FlowTask, FlowVerification, FlowVerifyInput } from './flow-types.js';
 
 interface ProcessRun { exitCode: number | null; timedOut: boolean }
@@ -201,11 +203,16 @@ export async function verifyFlow(rootInput: string, id: string, input: FlowVerif
       if (!removed) {
         return { ok: true, id, cleared: 0, path: task.path, next: '没有可清除的过早 verify 段。' };
       }
-      const next: FlowTask = { ...task, verifications: kept };
-      await writeTask(root, id, task.content, renderTask(next));
+      const at = new Date().toISOString();
+      const draft: FlowTask = { ...task, verifications: kept, updatedAt: at };
+      const live = await evaluateTaskStages(root, id, draft);
+      const next: FlowTask = {
+        ...draft, stages: live.stages, snapshotStage: live.stage.stage, snapshotStageReason: live.stage.reason,
+      };
+      await writeTaskState(root, id, task.stateContent, renderTaskState(next), next.meta.preExisting);
       const committed = await commitTaskRecords(root, id, 'chore: 清除过早验证');
       return {
-        ok: true, id, cleared: removed, path: task.path,
+        ok: true, id, cleared: removed, path: task.path, statePath: task.statePath,
         ...(committed.commit ? { recordsCommit: committed.commit } : {}),
         ...(committed.warning ? { warnings: [committed.warning] } : {}),
         next: `已清除 ${removed} 条设计确认前的 verify 段；可继续 confirm design 或按序重新 verify。`,
@@ -317,9 +324,15 @@ export async function verifyFlow(rootInput: string, id: string, input: FlowVerif
         });
       }
     }
-    const next: FlowTask = { ...task, verifications: [...task.verifications, ...nextEntries] };
-    const { content: _content, path: _path, ...body } = next;
-    await writeTask(root, id, task.content, renderTask(body, sectionBody(task.content, '自检')), body.meta.preExisting);
+    const bumpedStages = bumpStageAttempt(task.stages, expectFail ? 'baseline-fail' : 'verify', at);
+    const draft: FlowTask = {
+      ...task, stages: bumpedStages, verifications: [...task.verifications, ...nextEntries], updatedAt: at,
+    };
+    const live = await evaluateTaskStages(root, id, draft, { allowReported: input.reported === true }, { tree, snapshot });
+    const next: FlowTask = {
+      ...draft, stages: live.stages, snapshotStage: live.stage.stage, snapshotStageReason: live.stage.reason,
+    };
+    await writeTaskState(root, id, task.stateContent, renderTaskState(next), next.meta.preExisting);
     const ready = expectFail
       ? nextEntries.every(entry => entry.evidence === 'verified' && entry.result === 'failed')
       : nextEntries.every(entry => entry.result === 'passed');

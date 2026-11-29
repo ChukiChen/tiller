@@ -44,15 +44,18 @@ function subSection(content, title) {
   return rest.split(/^#{2,3}\s+/mu)[0];
 }
 
-function marker(content) {
-  return JSON.parse(/<!-- tiller-task:v1 (\{.*\}) -->/u.exec(content)?.[1] ?? '{}');
+const taskStatePath = id => `.tiller/task/${id}/state.json`;
+
+function stateOf(root, id) {
+  return JSON.parse(read(taskRecordRoot(root, id), taskStatePath(id)));
 }
 
 function replaceRequirement(content, requirement) {
   const start = content.indexOf('## 需求');
   const next = content.indexOf('\n## ', start + 1);
-  assert.ok(start >= 0 && next > start);
-  return `${content.slice(0, start)}## 需求\n\n${requirement.trim()}\n${content.slice(next)}`;
+  assert.ok(start >= 0);
+  const tail = next > start ? content.slice(next) : '';
+  return `${content.slice(0, start)}## 需求\n\n${requirement.trim()}\n${tail}`;
 }
 
 test('CASE-190 new task marker omits preExisting and keeps the snapshot in the local sidecar', async t => {
@@ -63,7 +66,8 @@ test('CASE-190 new task marker omits preExisting and keeps the snapshot in the l
     '--criterion', 'AC-1=Marker stays compact', '--size', 'small', '--target', 'src'));
 
   const content = read(taskRecordRoot(root, id), taskPath(id));
-  const meta = marker(content);
+  assert.doesNotMatch(content, /<!-- tiller-task:v1/u);
+  const meta = stateOf(root, id);
   assert.equal(Object.hasOwn(meta, 'preExisting'), false);
   const sidecarPath = `.tiller/local/${id}/pre-existing.json`;
   const sidecar = JSON.parse(read(root, sidecarPath));
@@ -93,7 +97,7 @@ test('CASE-192 CASE-270 structured requirements keep business scope separate fro
   assert.match(business, /^- 不做：/mu);
   assert.match(business, /^- 假设与待确认：/mu);
   assert.doesNotMatch(business, /src|test/u);
-  assert.deepEqual(marker(content).scope, ['src', 'test']);
+  assert.deepEqual(stateOf(root, id).scope, ['src', 'test']);
 });
 
 test('CASE-193 CASE-270 requirements confirmation rejects blank or placeholder sections while accepting the legacy scope section', async t => {

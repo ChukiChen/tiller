@@ -3,10 +3,13 @@ import { copyFile, lstat, mkdir, readFile, readdir, readlink } from 'node:fs/pro
 import path from 'node:path';
 import { parseCaseMarkdown, testBlocks, type GlobalCase } from './cases.js';
 import { fail } from './errors.js';
-import { assertSafePath } from './files.js';
+import { assertSafePath, readTextIfExists } from './files.js';
 import { readGitIdentity, runGit, runGitBytes, runGitBytesWithInput, runGitWithInput } from './git.js';
-import { excludedPath, inScope, sha, taskRecordPath, validCommit } from './flow-doc.js';
-import { HISTORICAL_TASK_DIRECTORY, TASK_DIRECTORY } from './flow-types.js';
+import { findMergedIntegration, platformToken, resolvePlatformRepository } from './platform-api.js';
+import { taskBranchName } from './task-worktrees.js';
+import type { ProjectMetadata } from './types.js';
+import { excludedPath, inScope, sha, taskPath, taskRecordPath, taskStatePath, validCommit } from './flow-doc.js';
+import { HISTORICAL_TASK_DIRECTORY, TASK_DIRECTORY, type FlowTask } from './flow-types.js';
 
 export interface GitStatusSnapshot {
   ok: boolean;
@@ -960,4 +963,61 @@ export async function fileChangedSinceCommit(root: string, commit: string, relat
   if (!previous.ok) return true;
   try { return previous.stdout !== await readFile(path.join(root, relative), 'utf8'); }
   catch { return true; }
+}
+
+export interface TaskMergeProof { merged: boolean; detail: string }
+
+export async function proveTaskMerged(
+  root: string,
+  taskRoot: string,
+  id: string,
+  metadata: ProjectMetadata,
+  task: FlowTask,
+): Promise<TaskMergeProof> {
+  const docRelative = taskPath(id);
+  const stateRelative = taskStatePath(id);
+  const currentDoc = await readTextIfExists(taskRoot, docRelative);
+  const currentState = await readTextIfExists(taskRoot, stateRelative);
+  const trackedDoc = await runGit(root, ['show', `HEAD:${docRelative}`]);
+  const trackedState = await runGit(root, ['show', `HEAD:${stateRelative}`]);
+  if (currentDoc !== null && currentState !== null
+    && trackedDoc.ok && trackedDoc.stdout === currentDoc
+    && trackedState.ok && trackedState.stdout === currentState) {
+    return { merged: true, detail: `主检出的跟踪任务记录与 ${id} 的当前验收记录一致。` };
+  }
+
+  const branch = taskBranchName(task.meta);
+  const tip = await runGit(root, ['rev-parse', '--verify', `refs/heads/${branch}`]);
+  if (tip.ok) {
+    const candidates = [
+      'HEAD', 'refs/heads/main', 'refs/heads/master',
+      'refs/remotes/origin/main', 'refs/remotes/origin/master',
+    ];
+    for (const candidate of candidates) {
+      if ((await runGit(root, ['merge-base', '--is-ancestor', tip.stdout.trim(), candidate])).ok) {
+        return { merged: true, detail: `任务分支 ${branch} 已进入 ${candidate} 的历史。` };
+      }
+    }
+  }
+
+  let detail = '平台未确认该任务分支已合入';
+  if (!tip.ok) {
+    detail = `无法读取任务分支 ${branch} 的当前 tip，不能证明合入`;
+    return { merged: false, detail };
+  }
+  try {
+    const repository = await resolvePlatformRepository(root, metadata.platform ?? 'github');
+    const token = platformToken(repository.platform);
+    if (!token) {
+      detail = `缺少 ${repository.platform === 'github' ? 'GITHUB_TOKEN/GH_TOKEN' : 'GITLAB_TOKEN/GL_TOKEN'}，无法确认平台合入状态`;
+    } else {
+      const merged = await findMergedIntegration(repository, token, branch, tip.stdout.trim());
+      if (merged) {
+        return { merged: true, detail: `平台已确认任务分支 ${branch} 当前 tip 的 PR/MR #${merged.number} 合入。` };
+      }
+    }
+  } catch (error) {
+    detail = `平台合入状态查询失败：${(error as Error).message}`;
+  }
+  return { merged: false, detail };
 }

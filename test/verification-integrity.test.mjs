@@ -95,8 +95,10 @@ test('CASE-086 verify executes and records the declared test command', async t =
   assert.match(verified.entries[0].command, /--test-reporter=\.\/\.tiller\/local\/verify-/u);
   assert.match(verified.entries[0].command, /test\/value\.test\.mjs$/u);
   const content = read(taskRecordRoot(root, id), taskFile(id));
-  assert.equal(verificationSidecars(content)[0].command, verified.entries[0].command);
-  assert.doesNotMatch(content, /^- 命令：/mu);
+  assert.doesNotMatch(content, /<!-- tiller-verify:v1/u);
+  assert.doesNotMatch(content, /^## 验证$/mu);
+  const state = JSON.parse(read(taskRecordRoot(root, id), `.tiller/task/${id}/state.json`));
+  assert.equal(state.verifications[0].command, verified.entries[0].command);
   assert.equal(verified.log, `.tiller/local/${id}/logs/run-1.log`);
   assert.ok(existsSync(join(taskRecordRoot(root, id), verified.log)));
 
@@ -119,30 +121,28 @@ test('CASE-201 verification records keep a concise human summary and a complete 
   const verified = success(cli(root, 'verify', id, '--criterion', 'AC-1',
     '--test', 'test/value.test.mjs::CASE-001 value behavior'));
   const content = read(taskRecordRoot(root, id), taskFile(id));
-  const sidecars = verificationSidecars(content);
-  assert.deepEqual(sidecars, [{
-    command: verified.entries[0].command,
-    exitCode: 0,
-    tree: verified.entries[0].tree,
-    commit: verified.commit,
-  }]);
-  assert.match(sidecars[0].commit, /^[a-f0-9]{40}$/u);
-  assert.deepEqual(verified.entries[0].cases, [added.id]);
-
-  const human = content.replace(/^<!-- tiller-verify:v1 .* -->$/gmu, '');
-  assert.match(human, /^### run-1$/mu);
-  assert.match(human, /^- 条件：AC-1$/mu);
-  assert.match(human, /^- 测试：test\/value\.test\.mjs::CASE-001 value behavior$/mu);
-  assert.match(human, new RegExp(`^- 用例：${added.id}$`, 'mu'));
-  assert.match(human, /^- 结果：passed$/mu);
-  assert.match(human, /^- 来源：executed$/mu);
-  assert.match(human, /^- 核实：已核实$/mu);
-  assert.match(human, new RegExp(`^- 日志：\\.tiller/local/${id}/logs/run-1\\.log$`, 'mu'));
-  assert.match(human, new RegExp(`^- 提交：${verified.commit.slice(0, 12)}$`, 'mu'));
-  assert.match(human, /^- 时间：\d{4}-\d{2}-\d{2}T/mu);
-  assert.doesNotMatch(human, /^- (?:命令|退出码|代码树摘要)：/mu);
-  assert.doesNotMatch(human, /--test-reporter=|verify-[^/]+\/reporter\.mjs/u);
-  assert.ok(!human.includes(verified.commit));
+  assert.doesNotMatch(content, /<!-- tiller-verify:v1/u);
+  assert.doesNotMatch(content, /^## 验证$/mu);
+  assert.doesNotMatch(content, /^- (?:命令|退出码|代码树摘要)：/mu);
+  assert.doesNotMatch(content, /--test-reporter=|verify-[^/]+\/reporter\.mjs/u);
+  const state = JSON.parse(read(taskRecordRoot(root, id), `.tiller/task/${id}/state.json`));
+  assert.equal(state.verifications.length, 1);
+  const entry = state.verifications[0];
+  assert.equal(entry.id, 'run-1');
+  assert.equal(entry.criterion, 'AC-1');
+  assert.equal(entry.test, 'test/value.test.mjs::CASE-001 value behavior');
+  assert.deepEqual(entry.cases, [added.id]);
+  assert.equal(entry.command, verified.entries[0].command);
+  assert.equal(entry.result, 'passed');
+  assert.equal(entry.exitCode, 0);
+  assert.equal(entry.source, 'executed');
+  assert.equal(entry.evidence, 'verified');
+  assert.equal(entry.tree, verified.entries[0].tree);
+  assert.equal(entry.commit, verified.commit);
+  assert.equal(entry.log, `.tiller/local/${id}/logs/run-1.log`);
+  assert.match(entry.commit, /^[a-f0-9]{40}$/u);
+  assert.match(entry.at, /^\d{4}-\d{2}-\d{2}T/u);
+  assert.equal(state.stages.find(item => item.id === 'verify').status, 'passed');
   assert.equal(verified.log, `.tiller/local/${id}/logs/run-1.log`);
   assert.ok(existsSync(join(taskRecordRoot(root, id), verified.log)));
   assert.equal(success(cli(root, 'check', id)).ready, true);
@@ -157,16 +157,19 @@ test('CASE-203 verification sidecars do not relax corrupt or unverified evidence
   commitAll(root, 'feat(workflow): 准备证据检查');
   success(cli(root, 'verify', id, '--criterion', 'AC-1', '--test', 'test/value.test.mjs::CASE-001 value behavior'));
 
-  const original = read(taskRecordRoot(root, id), taskFile(id));
-  put(taskRecordRoot(root, id), taskFile(id), original.replace(/^<!-- tiller-verify:v1 .* -->$/mu, '<!-- tiller-verify:v1 {broken -->'));
+  const statePath = `.tiller/task/${id}/state.json`;
+  const original = read(taskRecordRoot(root, id), statePath);
+  put(taskRecordRoot(root, id), statePath, '{broken json');
   const corrupt = failure(cli(root, 'check', id));
-  assert.ok(corrupt.issues.some(issue => issue.includes('AC-1 尚无验证')), corrupt.issues.join('\n'));
+  assert.equal(corrupt.error.code, 'INVALID_FLOW_TASK');
 
-  put(taskRecordRoot(root, id), taskFile(id), original.replace('- 核实：已核实', '- 核实：未核实'));
+  const unverifiedState = JSON.parse(original);
+  unverifiedState.verifications[0].evidence = 'unverified';
+  put(taskRecordRoot(root, id), statePath, `${JSON.stringify(unverifiedState, null, 2)}\n`);
   const unverified = failure(cli(root, 'check', id));
   assert.ok(unverified.issues.some(issue => issue.includes('AC-1 的验证未核实')), unverified.issues.join('\n'));
 
-  put(taskRecordRoot(root, id), taskFile(id), original);
+  put(taskRecordRoot(root, id), statePath, original);
   assert.equal(success(cli(root, 'check', id)).ready, true);
 });
 

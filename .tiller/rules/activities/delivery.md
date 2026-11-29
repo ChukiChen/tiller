@@ -19,7 +19,7 @@
 ## 独立评审
 
 - 验收前按目标与范围、需求与设计、AC/用例/验证、diff 与测试完整性、specs 回写、发布准备逐项评审。
-- `review <task-id>` 将评审人和检查清单写入 `task.md` 的“评审”段；`--finding` 记录一般发现，`--blocking` 记录阻塞发现。
+- `review <task-id>` 将评审人和发现写入 `state.json`；`--finding` 记录一般发现，`--blocking` 记录阻塞发现。`migration(standard)` 与 `review` 任务将评审作为必需环节。
 - 阻塞发现修复后由 `review --resolve REV-NNN` 标记解决。仍有未解决阻塞项时 `check` 与 `accept` 失败。
 
 ## 发布清单

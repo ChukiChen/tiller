@@ -25,6 +25,7 @@ const HELP = `tiller ${CLI_VERSION} — 默认工作流
   tiller plan attach <YYYYMMDD-task-id> --plan <YYYYMMDD-plan-id> --item <条目> [--path <root>]
   tiller start <YYYYMMDD-task-id> --title <标题> (--requirement <需求正文> | --requirement-file <.tiller/specs/...>) [--criterion "AC-1=<验收条件>" ...] [--type feature] [--size small|standard] [--target <相对路径> ...] [--summary <中文摘要>] [--slug <英文描述>] [--plan <YYYYMMDD-plan-id> --item <条目>] [--skip-init-gate] [--path <root>]
   tiller resume [YYYYMMDD-task-id] [--path <root>]
+  tiller stats [path] [--type <类型>] [--size small|standard] [--stage <阶段或环节>] [--since YYYY-MM-DD] [--until YYYY-MM-DD] [--json] [--path <root>]
   tiller confirm <YYYYMMDD-task-id> requirements|design|acceptance [--by <确认人>] [--quote "<可选原话>"] [--commit <oid>] [--path <root>]
   tiller case add <YYYYMMDD-task-id> --module <模块> --kind behavior|interface|performance|security --title <标题> --expected "<预期结果>" --criterion AC-n [--criterion ...] [--precondition <条件> ...] [--step <步骤> ...] [--input <输入> ...] [--input-file <文件> ...] [--priority high|medium|low] [--spec <specs 引用> ...] [--path <root>]
   tiller case add <YYYYMMDD-task-id> --scenario <场景名> --module <模块> [--module ...] --title <标题> --expected "<预期结果>" --criterion AC-n [--criterion ...] [--spec <specs 引用> ...] [--path <root>]
@@ -49,7 +50,8 @@ const HELP = `tiller ${CLI_VERSION} — 默认工作流
 - small：需求确认 → 实现 → 验证；standard：需求 → 设计 → 实现 → 验证。确认记录人、时间、摘要和提交，原话可选。
 - 默认人工节点只有需求、设计和交付验收；规划、合入、发布按需确认，没有阶段或审计命令。
 - 大功能可先写 .tiller/plans/<id>.md 并确认；start 挂到条目时默认继承粒度，依赖未验收会阻塞。
-- task.md 是唯一任务记录：start 生成结构化需求，并引用所实现的稳定 specs；--requirement 仅短目标单行，完整需求正文与 AC-n 只用 --requirement-file（必须位于 .tiller/specs/），文件“验收条件”中的 - AC-n: 正文会导入任务，因此可省略 --criterion；文件无 AC-n 时仍须提供。确认（含 accept）写入后自动提交本任务记录。任务只引用同一 specs 路径与 AC-n，不写模块前缀或“对照”平行列表；确认前校验正文，原话只作可选附注。任务引用 specs 后，新增或改写的验收点必须先回写全局 specs（必要时 cases/rules），否则 confirm/check/accept 以 SPEC_OVERFLOW 阻断并要求重新确认。verify 自主执行测试并从私有报告核实。
+- task.md 与 state.json 纯分离：start 生成结构化需求写入 task.md（仅保留人读需求与设计正文，无 HTML 注释元数据），state.json 保存元信息、按 11 种任务类型与 small/standard 冻结的 stages 环节状态、确认、验证与评审事实（不兼容旧注释格式）。start 引用稳定 specs；--requirement 仅短目标单行，完整需求正文与 AC-n 只用 --requirement-file（必须位于 .tiller/specs/），文件“验收条件”中的 - AC-n: 正文会导入任务，因此可省略 --criterion；文件无 AC-n 时仍须提供。confirm/verify/review/accept/reopen 仅写 state.json（不改 task.md），确认（含 accept）写入后自动提交本任务记录。任务只引用同一 specs 路径与 AC-n，不写模块前缀或“对照”平行列表；确认前校验正文，原话只作可选附注。任务引用 specs 后，新增或改写的验收点必须先回写全局 specs（必要时 cases/rules），否则 confirm/check/accept 以 SPEC_OVERFLOW 阻断并要求重新确认。verify 自主执行测试并从私有报告核实。
+- stats 扫描 state.json 汇总任务分布与环节健康度，静默跳过无 state.json 的历史任务目录；6 类非代码任务按各自必需环节流转，不强求单元测试。
 - review 记录独立评审发现；未解决阻塞项会阻断 check/accept。release 只做发布门禁，不发布包。check 汇总发布清单；已验收任务按验收提交读取代码树与测试，之后代码漂移不误报过期。check 只读，不重写 task.md 或弄脏工作区。
 - start 只把任务记录写入任务 worktree，不在 primary 留种子；confirm/accept 写确认后自动提交本任务 .tiller/task/<id>/。init/start 在首次自动提交或建树前预检 Git user.name/user.email，缺失时给出全局设置命令。
 - 阶段由 task.md 事实推导；accept 须在 pr 前；pr 默认用 tokenized HTTPS git push 推送任务分支并经平台 API 创建真实 PR/MR，GitHub Git Data API 只在 git 推送失败时可选回退；返回 URL 与编号；--draft-only 仅输出五段草稿。重复 accept 按当前工作区重新核实，改代码后先重新 verify。审阅后用 merge 经 REST API squash 合入并自动 close；merge/close 默认删除本地与远端任务分支，close init-id 同样清理 chore/tiller-init；--keep-branch 保留，分支已不存在或 422 视为已清理，其它删除失败只记 warning。token 从 GITHUB_TOKEN/GH_TOKEN 或 GITLAB_TOKEN/GL_TOKEN 读取，不依赖平台 CLI；网页合入后仍需手动 close，且 close 先验证合入证明，证明不足不清理；未验收或已验收未合入任务终止用 --abandon，只清理本机，不写 primary 任务记录或提交，清理后无记录可读属预期。
@@ -113,6 +115,7 @@ export async function runCli(rawArgs = process.argv.slice(2)): Promise<void> {
         resolve: { type: 'string', multiple: true }, apply: { type: 'string' }, 'init-apply': { type: 'boolean' }, abandon: { type: 'boolean' },
         'skip-init-gate': { type: 'boolean' }, 'keep-branch': { type: 'boolean' }, 'draft-only': { type: 'boolean' },
         'clear-premature': { type: 'boolean' },
+        stage: { type: 'string' }, since: { type: 'string' }, until: { type: 'string' },
       },
     });
     const seenOptions = new Set<string>();
@@ -132,6 +135,7 @@ export async function runCli(rawArgs = process.argv.slice(2)): Promise<void> {
       const caseCommand = command === 'case';
       const prCommand = command === 'pr';
       const doctorCommand = command === 'doctor';
+      const statsCommand = command === 'stats';
       const allowed = flowCommand
         ? command === 'start' ? ['path', 'title', 'requirement', 'requirement-file', 'type', 'size', 'target', 'criterion', 'plan', 'item', 'slug', 'summary', 'skip-init-gate']
           : command === 'resume' ? ['path']
@@ -150,8 +154,9 @@ export async function runCli(rawArgs = process.argv.slice(2)): Promise<void> {
           : caseCommand ? second === 'add' ? ['path', 'module', 'kind', 'scenario', 'title', 'spec', 'criterion', 'expected', 'precondition', 'step', 'input', 'input-file', 'priority'] : []
             : prCommand ? ['path', 'slug', 'summary', 'module', 'draft-only']
               : doctorCommand ? ['path']
-                : command === 'init' ? ['mode', 'repo', 'platform', 'init-apply']
-              : command === 'upgrade' ? ['plan', 'apply', 'adopt'] : [];
+                : statsCommand ? ['path', 'type', 'size', 'stage', 'since', 'until']
+                  : command === 'init' ? ['mode', 'repo', 'platform', 'init-apply']
+                    : command === 'upgrade' ? ['plan', 'apply', 'adopt'] : [];
       for (const name of Object.keys(values)) {
         if (!['json', ...allowed].includes(name)) usage(`选项 --${name} 不适用于该命令。`);
       }
@@ -273,6 +278,16 @@ export async function runCli(rawArgs = process.argv.slice(2)): Promise<void> {
         const { doctorFlow } = await import('./doctor.js');
         const report = await doctorFlow(values.path ?? second ?? process.cwd());
         result = report; ready = report.ready;
+      } else if (statsCommand) {
+        if (positionals.length > 2 || (second && values.path)) usage('stats 最多接受一个工程路径。');
+        const { statsFlow } = await import('./stats.js');
+        result = await statsFlow(values.path ?? second ?? process.cwd(), {
+          ...(values.type === undefined ? {} : { type: values.type }),
+          ...(values.size === undefined ? {} : { size: values.size }),
+          ...(values.stage === undefined ? {} : { stage: values.stage }),
+          ...(values.since === undefined ? {} : { since: values.since }),
+          ...(values.until === undefined ? {} : { until: values.until }),
+        });
       } else if (planCommand) {
         const root = resolve(values.path ?? process.cwd());
         if (second === 'start') {

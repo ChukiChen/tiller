@@ -58,9 +58,12 @@ test('CASE-302 CASE-293 CASE-295 start leaves no primary seed; worktree root com
   assert.equal(checked.ready, true, checked.issues.join('\n'));
 
   const worktreeTask = read(worktree, taskPath(id));
-  assert.match(worktreeTask, /tiller-confirm:v1/u);
-  assert.match(worktreeTask, /tiller-verify:v1/u);
+  assert.doesNotMatch(worktreeTask, /tiller-confirm:v1|tiller-verify:v1/u);
+  const worktreeState = JSON.parse(read(worktree, `.tiller/task/${id}/state.json`));
+  assert.equal(worktreeState.confirmations.some(item => item.gate === 'requirements'), true);
+  assert.equal(worktreeState.verifications.length, 1);
   assert.equal(existsSync(join(root, taskPath(id))), false);
+  assert.equal(existsSync(join(root, `.tiller/task/${id}/state.json`)), false);
 });
 
 test('CASE-294 dual task records resolve to cwd worktree and explicit primary stays selectable', async t => {
@@ -70,7 +73,9 @@ test('CASE-294 dual task records resolve to cwd worktree and explicit primary st
   const worktree = join(root, started.worktreeRoot);
   const worktreeRecord = read(worktree, taskPath(id)).replace(/^# .+$/mu, '# WORKTREE TASK RECORD');
   const primaryRecord = worktreeRecord.replace('WORKTREE TASK RECORD', 'PRIMARY TASK RECORD');
+  const worktreeState = read(worktree, `.tiller/task/${id}/state.json`);
   put(root, taskPath(id), primaryRecord);
+  put(root, `.tiller/task/${id}/state.json`, worktreeState);
   put(worktree, taskPath(id), worktreeRecord);
 
   const selected = await resolveTaskCheckout(worktree, id);

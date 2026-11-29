@@ -20,14 +20,18 @@ import {
   weakensTests, type FlowGitSnapshot,
 } from './flow-git.js';
 import {
+  applyStageFacts, deriveFlowStage, hasStage, stageRequired,
+  type StageEvaluationFacts,
+} from './flow-stages.js';
+import {
   CONFIRMATION_LABELS, STABLE_REQUIREMENT_PREFIX,
   type FlowCheck, type FlowCheckOptions, type FlowConfirmation, type FlowCriterion, type FlowGate,
-  type FlowStage, type FlowTask, type FlowVerification, type TaskStage,
+  type FlowTask, type FlowVerification, type StageStatus, type TaskStage, type TaskStageRecord,
 } from './flow-types.js';
 
 function taskDesignThinWarnings(task: FlowTask): string[] {
   const structured = task.meta.format === 'structured' || /^###\s+(?:方案|失败处理|取舍|影响与风险|验证入口)\s*$/mu.test(task.design);
-  if (task.meta.size !== 'standard' || !structured) return [];
+  if (!requiresDesign(task) || !structured) return [];
   const fields = /^###\s+(?:失败处理|验证入口)\s*$/mu.test(task.design)
     ? ['方案', '失败处理', '取舍', '影响与风险', '验证入口'] as const
     : ['方案', '取舍', '影响与风险'] as const;
@@ -236,7 +240,15 @@ async function verificationProblem(
 }
 
 interface CriterionEvaluation {
-  id: string; covered: boolean; test?: string; cases?: string[]; result?: string; commit?: string; issues: string[];
+  id: string;
+  covered: boolean;
+  caseLinked: boolean;
+  expired: boolean;
+  test?: string;
+  cases?: string[];
+  result?: string;
+  commit?: string;
+  issues: string[];
 }
 
 async function evaluateCriterion(
@@ -251,21 +263,28 @@ async function evaluateCriterion(
   getBaseChangedCases: () => Promise<readonly GlobalCase[]>,
   contentCommit?: string,
 ): Promise<CriterionEvaluation> {
+  const requireVerify = stageRequired(task, 'verify');
+  const requireCases = stageRequired(task, 'cases');
   const issues: string[] = [];
   const runs = task.verifications.filter(item => item.criterion === criterion.id && !item.expectFail);
   const latest = runs.at(-1);
+
+  if (!requireVerify && !latest) {
+    return { id: criterion.id, covered: true, caseLinked: false, expired: false, issues };
+  }
+
   const linked = new Map<string, GlobalCase>();
   for (const caseId of latest?.cases ?? []) {
     const entry = library.cases.find(item => item.id === caseId);
     if (entry) linked.set(entry.id, entry);
   }
-  if (!latest) {
+  if (!latest && requireCases) {
     for (const entry of await getBaseChangedCases()) {
       linked.set(entry.id, entry);
     }
   }
   const mapped = [...linked.values()];
-  const designRequired = criterionCasePhase(task) && !historicalAccepted;
+  const designRequired = requireCases && criterionCasePhase(task) && !historicalAccepted;
   if (designRequired && !latest && !mapped.length) {
     issues.push(`${criterion.id} 未绑定全局用例；先用 case add 把验收条件转为用例，并在测试名中引用用例编号。`);
   }
@@ -295,6 +314,7 @@ async function evaluateCriterion(
     }
   }
   let runValid = true;
+  let expired = false;
   if (!latest) {
     runValid = false;
     issues.push(`${criterion.id} 尚无验证。`);
@@ -302,9 +322,10 @@ async function evaluateCriterion(
     const found = await verificationProblem(root, criterion.id, latest, currentTree, options, contentCommit);
     if (found) {
       runValid = false;
+      if (latest.tree !== currentTree) expired = true;
       issues.push(found);
     }
-    if (!latest.cases.length) {
+    if (requireCases && !latest.cases.length) {
       runValid = false;
       issues.push(`${criterion.id} 未绑定全局用例；验证测试名应引用 CASE-xxx。`);
     }
@@ -328,17 +349,200 @@ async function evaluateCriterion(
     }
   }
   const covered = runValid && caseCoverage;
+  const caseLinked = Boolean(mapped.length || (latest?.cases.length ?? 0) > 0);
   return {
-    id: criterion.id, covered, ...(latest ? { test: latest.test, cases: latest.cases, result: latest.result, commit: latest.commit } : {}),
+    id: criterion.id, covered, caseLinked, expired,
+    ...(latest ? { test: latest.test, cases: latest.cases, result: latest.result, commit: latest.commit } : {}),
     issues: [...new Set(issues)],
   };
 }
 
-async function verificationStageIssues(root: string, id: string, task: FlowTask): Promise<string[]> {
+interface BaselineEvaluation {
+  valid: boolean;
+  status: StageStatus;
+  summary: string;
+  issues: string[];
+  baseline?: string;
+  runs: number;
+  completedAt?: string;
+}
+
+function evaluateBaselineFail(
+  task: FlowTask,
+  currentTree: string,
+  historicalAccepted: boolean,
+): BaselineEvaluation {
+  const evidence = task.verifications.filter(run => run.expectFail);
+  if (!stageRequired(task, 'baseline-fail')) {
+    return { valid: true, status: 'skipped', summary: '按需执行', issues: [], runs: evidence.length };
+  }
+  const verifiedBaseline = evidence.find(run => run.source === 'executed' && run.result === 'failed'
+    && run.evidence === 'verified' && run.baseline === task.meta.base);
+  if (historicalAccepted) {
+    return {
+      valid: true,
+      status: verifiedBaseline ? 'passed' : 'pending',
+      summary: verifiedBaseline ? `基线失败已核实（${verifiedBaseline.test}）` : '已按验收基线复核',
+      issues: [],
+      ...(verifiedBaseline?.baseline ? { baseline: verifiedBaseline.baseline } : {}),
+      runs: evidence.length,
+      ...(verifiedBaseline?.at ? { completedAt: verifiedBaseline.at } : {}),
+    };
+  }
+  const issues: string[] = [];
+  if (!evidence.length) {
+    issues.push('bugfix 任务缺少失败先行验证：先在任务基线运行 verify --expect-fail --test "<文件::测试名>"。');
+    return { valid: false, status: 'pending', summary: '待执行基线失败验证', issues, runs: 0 };
+  }
+  if (!verifiedBaseline) {
+    issues.push('bugfix 任务的失败先行记录未核实，或不是在任务基线上运行。');
+    return { valid: false, status: 'failed', summary: '基线失败记录未核实或基线不匹配', issues, runs: evidence.length };
+  }
+  const currentPass = task.verifications.some(run => !run.expectFail && run.source === 'executed'
+    && run.result === 'passed' && run.evidence === 'verified' && run.tree === currentTree
+    && sameTestReference(run.test, verifiedBaseline.test));
+  if (!currentPass) {
+    issues.push(`bugfix 任务的失败先行测试 ${verifiedBaseline.test} 在当前代码缺少已核实的通过记录。`);
+  }
+  return {
+    valid: currentPass,
+    status: 'passed',
+    summary: `基线失败已核实（${verifiedBaseline.test}）`,
+    issues,
+    ...(verifiedBaseline.baseline ? { baseline: verifiedBaseline.baseline } : {}),
+    runs: evidence.length,
+    completedAt: verifiedBaseline.at,
+  };
+}
+
+function buildStageFacts(
+  task: FlowTask,
+  criteriaResults: readonly CriterionEvaluation[],
+  baseline: BaselineEvaluation,
+  currentTree: string,
+): StageEvaluationFacts {
+  const reqConf = [...task.confirmations].reverse().find(item => item.gate === 'requirements');
+  const reqValid = reqConf !== undefined && reqConf.subject === requirementsSubject(task);
+  const reqStatus: StageStatus = !reqConf ? 'pending' : reqValid ? 'passed' : 'invalidated';
+  const reqSummary = !reqConf
+    ? '待确认需求'
+    : reqValid
+      ? `${reqConf.by ?? '已确认'} 已确认（${reqConf.commit.slice(0, 12)}）`
+      : '需求确认已失效，需重新确认';
+
+  const designRequired = stageRequired(task, 'design');
+  const designConf = [...task.confirmations].reverse().find(item => item.gate === 'design');
+  const designValid = designConf !== undefined && designConf.subject === designSubject(task);
+  const designStatus: StageStatus = !designConf
+    ? (designRequired ? 'pending' : 'skipped')
+    : designValid ? 'passed' : 'invalidated';
+  const designSummary = !designConf
+    ? (designRequired ? '待确认设计' : '按需执行')
+    : designValid
+      ? `${designConf.by ?? '已确认'} 已确认（${designConf.commit.slice(0, 12)}）`
+      : '设计确认已失效，需重新确认';
+
+  const casesRequired = stageRequired(task, 'cases');
+  const totalCriteria = task.criteria.length;
+  const linkedCount = criteriaResults.filter(item => item.caseLinked).length;
+  const casesStatus: StageStatus = !casesRequired
+    ? (linkedCount > 0 ? 'passed' : 'skipped')
+    : totalCriteria > 0 && linkedCount === totalCriteria ? 'passed'
+      : linkedCount > 0 ? 'in_progress' : 'pending';
+  const casesSummary = !casesRequired
+    ? (linkedCount > 0 ? `已关联 ${linkedCount}/${totalCriteria} 条 AC 用例` : '按需执行')
+    : linkedCount === totalCriteria && totalCriteria > 0
+      ? `全部 ${totalCriteria} 条 AC 已关联全局用例`
+      : `已关联 ${linkedCount}/${totalCriteria} 条 AC 全局用例`;
+
+  const verifyRequired = stageRequired(task, 'verify');
+  const nonBaselineRuns = task.verifications.filter(run => !run.expectFail);
+  const latestRun = nonBaselineRuns.at(-1);
+  const coveredCount = criteriaResults.filter(item => item.covered).length;
+  const anyExpired = criteriaResults.some(item => item.expired);
+  const verifyAllPassed = totalCriteria > 0 && coveredCount === totalCriteria && baseline.valid;
+  let verifyStatus: StageStatus;
+  let verifySummary: string;
+  if (!verifyRequired && !nonBaselineRuns.length) {
+    verifyStatus = 'skipped';
+    verifySummary = '按需执行';
+  } else if (!nonBaselineRuns.length) {
+    verifyStatus = 'pending';
+    verifySummary = '待执行验证';
+  } else if (verifyAllPassed) {
+    verifyStatus = 'passed';
+    verifySummary = `${coveredCount}/${totalCriteria} 条 AC 验证通过并核实`;
+  } else if (anyExpired) {
+    verifyStatus = 'invalidated';
+    verifySummary = '范围内代码变化，验证已过期';
+  } else if (nonBaselineRuns.some(run => run.result !== 'passed' || (run.source === 'executed' && run.evidence !== 'verified'))) {
+    verifyStatus = 'failed';
+    verifySummary = `已通过 ${coveredCount}/${totalCriteria} 条 AC，存在失败或未核实记录`;
+  } else {
+    verifyStatus = 'in_progress';
+    verifySummary = `已验证 ${coveredCount}/${totalCriteria} 条 AC`;
+  }
+
+  const reviewRequired = stageRequired(task, 'review');
+  const openBlockers = task.review?.findings.filter(item => item.blocking && !item.resolved).map(item => item.id) ?? [];
+  let reviewStatus: StageStatus;
+  let reviewSummary: string;
+  if (task.review === null) {
+    reviewStatus = reviewRequired ? 'pending' : 'skipped';
+    reviewSummary = reviewRequired ? '待完成独立评审' : '按需执行';
+  } else if (openBlockers.length) {
+    reviewStatus = 'failed';
+    reviewSummary = `${openBlockers.length} 项阻塞未解决（${openBlockers.join(', ')}）`;
+  } else {
+    reviewStatus = 'passed';
+    reviewSummary = `${task.review.by} 评审通过（无未解决阻塞项）`;
+  }
+
+  const acceptanceConf = latestAcceptance(task);
+  const acceptanceValid = acceptanceConf !== undefined
+    && acceptanceConf.subject === expectedSubject(task, 'acceptance', acceptanceConf.commit);
+  const acceptanceStatus: StageStatus = !acceptanceConf ? 'pending' : acceptanceValid ? 'passed' : 'invalidated';
+  const acceptanceSummary = !acceptanceConf
+    ? '待交付验收'
+    : acceptanceValid
+      ? `${acceptanceConf.by ?? '已验收'} 已验收（${acceptanceConf.commit.slice(0, 12)}）`
+      : '交付验收已失效，需重新验收';
+
+  return {
+    requirements: { status: reqStatus, ...(reqConf ? { confirmation: reqConf } : {}), summary: reqSummary },
+    design: { status: designStatus, ...(designConf ? { confirmation: designConf } : {}), summary: designSummary },
+    cases: { status: casesStatus, summary: casesSummary, matched: linkedCount, total: totalCriteria },
+    baselineFail: {
+      status: baseline.status, summary: baseline.summary,
+      ...(baseline.baseline ? { baseline: baseline.baseline } : {}),
+      runs: baseline.runs, ...(baseline.completedAt ? { completedAt: baseline.completedAt } : {}),
+    },
+    verify: {
+      status: verifyStatus, summary: verifySummary, covered: coveredCount, total: totalCriteria,
+      runs: nonBaselineRuns.length,
+      ...(latestRun ? { tree: latestRun.tree, completedAt: latestRun.at } : { tree: currentTree }),
+    },
+    review: {
+      status: reviewStatus, summary: reviewSummary,
+      ...(task.review ? { by: task.review.by, openBlockers: openBlockers.length, completedAt: task.review.at } : {}),
+    },
+    acceptance: { status: acceptanceStatus, ...(acceptanceConf ? { confirmation: acceptanceConf } : {}), summary: acceptanceSummary },
+  };
+}
+
+export async function evaluateTaskStages(
+  root: string,
+  id: string,
+  task: FlowTask,
+  options: FlowCheckOptions = {},
+  precomputed?: { tree: string; snapshot?: FlowGitSnapshot },
+): Promise<{ stages: TaskStageRecord[]; stage: TaskStage }> {
   const library = await readCaseLibrary(root);
-  const snapshot = createFlowGitSnapshot(root, task.meta.base, undefined, id);
-  const context = await evaluationContext(root, id, task, snapshot);
-  const historicalAccepted = confirmedAcceptance(task) !== undefined;
+  const snapshot = precomputed?.snapshot ?? createFlowGitSnapshot(root, task.meta.base, undefined, id);
+  const context: EvaluationContext = precomputed
+    ? { tree: precomputed.tree }
+    : await evaluationContext(root, id, task, snapshot, options.ignoreAcceptance === true);
+  const historicalAccepted = confirmedAcceptance(task) !== undefined && options.ignoreAcceptance !== true;
   let cachedBaseChangedCases: readonly GlobalCase[] | null = null;
   const getBaseChangedCases = async (): Promise<readonly GlobalCase[]> => {
     if (cachedBaseChangedCases === null) {
@@ -347,43 +551,24 @@ async function verificationStageIssues(root: string, id: string, task: FlowTask)
     }
     return cachedBaseChangedCases;
   };
-  const issues: string[] = [];
+  const criteriaResults: CriterionEvaluation[] = [];
+  const verificationIssues: string[] = [];
   for (const criterion of task.criteria) {
-    const evaluated = await evaluateCriterion(root, task, criterion, library, {}, context.tree, historicalAccepted, true, getBaseChangedCases, context.commit);
-    issues.push(...evaluated.issues);
+    const evaluated = await evaluateCriterion(root, task, criterion, library, options, context.tree, historicalAccepted, true, getBaseChangedCases, context.commit);
+    criteriaResults.push(evaluated);
+    verificationIssues.push(...evaluated.issues);
   }
-  return [...new Set(issues)];
+  const baseline = evaluateBaselineFail(task, context.tree, historicalAccepted);
+  verificationIssues.push(...baseline.issues);
+  const facts = buildStageFacts(task, criteriaResults, baseline, context.tree);
+  const stages = applyStageFacts(task.stages, facts);
+  const stage = deriveFlowStage(terminalStage(task), stages, [...new Set(verificationIssues)], task.design);
+  return { stages, stage };
 }
 
 export async function taskStageForTask(root: string, id: string, task: FlowTask): Promise<TaskStage> {
-  const terminal = terminalStage(task);
-  if (terminal) return terminal;
-  const requirement = [...task.confirmations].reverse().find(item => item.gate === 'requirements');
-  if (!requirement) return { stage: '已开始', reason: '任务已建立，等待需求确认。' };
-  if (requirement.subject !== requirementsSubject(task)) {
-    return { stage: '已开始', reason: '需求确认已失效：需求正文、范围或验收条件已变化，需要重新确认。' };
-  }
-  if (requiresDesign(task)) {
-    if (!task.design.trim()) return { stage: '需求已确认', reason: '需求确认有效，等待填写设计。' };
-    const design = [...task.confirmations].reverse().find(item => item.gate === 'design');
-    if (!design) return { stage: '需求已确认', reason: '需求确认有效，等待设计确认。' };
-    if (design.subject !== designSubject(task)) {
-      return { stage: '需求已确认', reason: '设计确认已失效：需求或设计正文已变化，需要重新确认。' };
-    }
-  }
-  const fallback: FlowStage = requiresDesign(task) ? '设计已确认' : '需求已确认';
-  const verificationIssues = await verificationStageIssues(root, id, task);
-  if (verificationIssues.length) {
-    const shown = verificationIssues.slice(0, 3).join('；');
-    const rest = verificationIssues.length > 3 ? `；另有 ${verificationIssues.length - 3} 项` : '';
-    return { stage: fallback, reason: `验证未通过或已失效：${shown}${rest}。` };
-  }
-  const acceptance = latestAcceptance(task);
-  if (!acceptance) return { stage: '已验证', reason: '验证有效，等待交付验收。' };
-  if (acceptance.subject !== expectedSubject(task, 'acceptance', acceptance.commit)) {
-    return { stage: '已验证', reason: '交付验收已失效：交付内容已变化，需要重新验收。' };
-  }
-  return { stage: '已验收', reason: '交付验收有效。' };
+  const { stage } = await evaluateTaskStages(root, id, task);
+  return stage;
 }
 
 export async function taskStage(rootInput: string, id: string): Promise<TaskStage> {
@@ -424,6 +609,11 @@ export async function evaluateFlow(root: string, id: string, task: FlowTask, opt
     const design = [...task.confirmations].reverse().find(item => item.gate === 'design');
     if (!design) issues.push('缺少设计确认。');
     else if (design.subject !== designSubject(task)) issues.push('设计确认后需求或设计已变化，需要重新确认。');
+  } else if (hasStage(task, 'design')) {
+    const design = [...task.confirmations].reverse().find(item => item.gate === 'design');
+    if (design && design.subject !== designSubject(task)) {
+      issues.push('设计确认后需求或设计已变化，需要重新确认。');
+    }
   }
   if (!historicalAccepted) {
     const specIssues = await specMountIssues(root, task);
@@ -454,10 +644,12 @@ export async function evaluateFlow(root: string, id: string, task: FlowTask, opt
     return cachedBaseChangedCases;
   };
   let matched = 0;
+  const criteriaEvaluations: CriterionEvaluation[] = [];
   const criteria: FlowCheck['criteria'] = [];
   for (const item of task.criteria) {
     const evaluated = await evaluateCriterion(root, task, item, library, options, currentTree,
       historicalAccepted, task.verifications.length > 0, getBaseChangedCases, context.commit);
+    criteriaEvaluations.push(evaluated);
     issues.push(...evaluated.issues);
     if (evaluated.covered) matched++;
     criteria.push({
@@ -468,27 +660,9 @@ export async function evaluateFlow(root: string, id: string, task: FlowTask, opt
       ...(evaluated.commit ? { commit: evaluated.commit } : {}),
     });
   }
-  let failureFirstValid = true;
-  if (task.meta.type === 'bugfix' && !historicalAccepted) {
-    const evidence = task.verifications.filter(run => run.expectFail);
-    const verifiedBaseline = evidence.find(run => run.source === 'executed' && run.result === 'failed'
-      && run.evidence === 'verified' && run.baseline === task.meta.base);
-    if (!evidence.length) {
-      failureFirstValid = false;
-      issues.push('bugfix 任务缺少失败先行验证：先在任务基线运行 verify --expect-fail --test "<文件::测试名>"。');
-    } else if (!verifiedBaseline) {
-      failureFirstValid = false;
-      issues.push('bugfix 任务的失败先行记录未核实，或不是在任务基线上运行。');
-    } else {
-      const currentPass = task.verifications.some(run => !run.expectFail && run.source === 'executed'
-        && run.result === 'passed' && run.evidence === 'verified' && run.tree === currentTree
-        && sameTestReference(run.test, verifiedBaseline.test));
-      if (!currentPass) {
-        failureFirstValid = false;
-        issues.push(`bugfix 任务的失败先行测试 ${verifiedBaseline.test} 在当前代码缺少已核实的通过记录。`);
-      }
-    }
-  }
+  const baseline = evaluateBaselineFail(task, currentTree, historicalAccepted);
+  issues.push(...baseline.issues);
+  const failureFirstValid = baseline.valid;
   if (!historicalAccepted && changed !== null) {
     const specs = changed.filter(relative => relative === '.tiller/specs' || relative.startsWith('.tiller/specs/'));
     if ((branch === 'main' || branch === 'master') && specs.length) {
@@ -532,10 +706,14 @@ export async function evaluateFlow(root: string, id: string, task: FlowTask, opt
     else if (uncommitted.length) issues.push(`交付范围存在未提交改动：${uncommitted.join('、')}`);
   }
   const openBlockers = task.review?.findings.filter(item => item.blocking && !item.resolved).map(item => item.id) ?? [];
+  if (stageRequired(task, 'review') && task.review === null) {
+    issues.push(`缺少独立评审；请先运行 tiller review ${id}。`);
+  }
   if (openBlockers.length) issues.push(`评审存在未清除阻塞项：${openBlockers.join(', ')}。`);
-  issues.push(...recordSafety(task.content));
+  const safetyIssues = [...recordSafety(task.content), ...recordSafety(task.stateContent)];
+  issues.push(...safetyIssues);
   for (const stop of retryStops(task)) {
-    issues.push(`任务记录 \`${task.path}\`：${retryStopMessage(stop)}`);
+    issues.push(`任务记录 \`${task.statePath}\`：${retryStopMessage(stop)}`);
   }
   if (acceptance && !acceptanceConfirmed) warnings.push('交付验收后任务对象已变化，需要重新验收。');
   const release = await releaseChecklist(root, {
@@ -544,26 +722,34 @@ export async function evaluateFlow(root: string, id: string, task: FlowTask, opt
   }, snapshot);
   const tracking = release.items.find(item => item.id === 'managed-entry-tracking');
   if (tracking?.status === 'fail') warnings.push(`${tracking.detail}（release 将阻断）`);
+  const stages = applyStageFacts(task.stages, buildStageFacts(task, criteriaEvaluations, baseline, currentTree));
   const uniqueIssues = [...new Set(issues)];
   const uniqueWarnings = [...new Set(warnings)];
+  const verifyRequired = stageRequired(task, 'verify');
+  const casesRequired = stageRequired(task, 'cases');
+  const reviewRequired = stageRequired(task, 'review');
   const selfCheck = [
     `- ${uniqueIssues.includes('缺少需求确认。') || uniqueIssues.some(item => item.startsWith('需求确认后')) ? '[ ]' : '[x]'} 需求确认有效`,
     `- ${requiresDesign(task) && uniqueIssues.some(item => item.includes('设计')) ? '[ ]' : '[x]'} ${requiresDesign(task) ? '设计确认有效' : '该任务无需设计确认'}`,
-    `- ${criteria.every(item => item.covered) ? '[x]' : '[ ]'} 验收条件均有当前通过且绑定全局用例的测试引用`,
-    `- ${matched === task.criteria.length && task.criteria.length > 0 ? '[x]' : '[ ]'} 每条验收条件均映射到本次验证引用的全局用例`,
-    `- ${criteria.every(item => item.covered) ? '[x]' : '[ ]'} 验收条件与用例通过 verify 的 AC→测试→CASE 记录关联`,
-    `- ${criteria.every(item => item.covered) ? '[x]' : '[ ]'} 验证命令已执行且测试输出已核实`,
-    ...(task.meta.type === 'bugfix' ? [`- ${failureFirstValid ? '[x]' : '[ ]'} 缺陷修复包含基线失败与当前通过证据`] : []),
+    ...(verifyRequired ? [
+      `- ${criteria.every(item => item.covered) ? '[x]' : '[ ]'} 验收条件均有当前通过${casesRequired ? '且绑定全局用例' : ''}的测试引用`,
+      ...(casesRequired ? [
+        `- ${matched === task.criteria.length && task.criteria.length > 0 ? '[x]' : '[ ]'} 每条验收条件均映射到本次验证引用的全局用例`,
+        `- ${criteria.every(item => item.covered) ? '[x]' : '[ ]'} 验收条件与用例通过 verify 的 AC→测试→CASE 记录关联`,
+      ] : []),
+      `- ${criteria.every(item => item.covered) ? '[x]' : '[ ]'} 验证命令已执行且测试输出已核实`,
+    ] : ['- [x] 该任务类型无需单元测试验证']),
+    ...(stageRequired(task, 'baseline-fail') ? [`- ${failureFirstValid ? '[x]' : '[ ]'} 缺陷修复包含基线失败与当前通过证据`] : []),
     `- ${library.issues.length ? '[ ]' : '[x]'} 全局用例结构与引用有效`,
     `- ${changedOutsideScope.length ? '[ ]' : '[x]'} 改动未超出范围`,
     `- ${weakened.issues.length ? '[ ]' : '[x]'} 未弱化仍存在的测试`,
-    `- ${openBlockers.length ? '[ ]' : '[x]'} 评审无未清除阻塞项`,
-    `- ${recordSafety(task.content).length ? '[ ]' : '[x]'} 记录不含密钥或本机绝对路径`,
+    `- ${openBlockers.length || (reviewRequired && task.review === null) ? '[ ]' : '[x]'} ${reviewRequired ? '独立评审已通过且无未清除阻塞项' : '评审无未清除阻塞项'}`,
+    `- ${safetyIssues.length ? '[ ]' : '[x]'} 记录不含密钥或本机绝对路径`,
     ...(uniqueIssues.length ? ['', '阻塞项：', ...uniqueIssues.map(item => `- ${item}`)] : []),
     ...(uniqueWarnings.length ? ['', '提示：', ...uniqueWarnings.map(item => `- ${item}`)] : []),
   ].join('\n');
   return {
-    id, ready: uniqueIssues.length === 0, issues: uniqueIssues, warnings: uniqueWarnings, criteria, confirmations: confirmationStates,
+    id, ready: uniqueIssues.length === 0, issues: uniqueIssues, warnings: uniqueWarnings, stages, criteria, confirmations: confirmationStates,
     acceptance: {
       confirmed: acceptanceConfirmed, ...(acceptance?.quote ? { quote: acceptance.quote } : {}),
       ...(acceptance?.by ? { by: acceptance.by } : {}), ...(acceptance ? { commit: acceptance.commit } : {}),

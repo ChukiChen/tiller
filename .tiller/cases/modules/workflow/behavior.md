@@ -2755,3 +2755,101 @@ task.md 字节不变，工作区无新增脏改；结果只从输出返回
 ### 预期结果
 
 所有静态检查、构建与测试套件均零失败通过
+
+## CASE-376 start 生成纯人读 task.md 与按 11 类任务冻结 stages 的 state.json
+
+- 类型：behavior
+- 优先级：high
+- 模块：workflow
+- 关联 AC：AC-1
+- 需求：`.tiller/specs/modules/workflow/task-state-stats.md`
+
+### 前置条件
+
+- 已初始化 Git 工程
+
+### 步骤
+
+1. 对不同 type 与 small/standard 执行 tiller start
+2. 检查生成的 task.md 与 state.json 内容
+
+### 输入
+
+- 11 种任务类型与 small/standard 组合
+
+### 预期结果
+
+task.md 无 HTML 注释且不含确认/验证/评审段；state.json 为格式化 JSON 并冻结对应 stages 环节清单
+
+## CASE-377 状态写操作只更新 state.json 且 check/resume 实时校验正文与代码防伪
+
+- 类型：behavior
+- 优先级：high
+- 模块：workflow
+- 关联 AC：AC-2
+- 需求：`.tiller/specs/modules/workflow/task-state-stats.md`
+
+### 前置条件
+
+- 已通过 start 创建任务并生成 task.md 与 state.json
+
+### 步骤
+
+1. 依次执行 confirm、verify、review、accept、reopen 并对比 task.md 字节
+2. 修改 task.md 正文或范围内代码后运行 check 与 resume
+
+### 输入
+
+- 标准任务与正文/代码漂移改动
+
+### 预期结果
+
+流程写操作不改写 task.md，仅更新 state.json 的环节状态与 attempts；漂移后 check 与 resume 实时检出 invalidated 且不盲信静态 passed
+
+## CASE-378 11 种任务类型按各自必需环节执行门禁与验收
+
+- 类型：behavior
+- 优先级：high
+- 模块：workflow
+- 关联 AC：AC-3
+- 需求：`.tiller/specs/modules/workflow/task-state-stats.md`
+
+### 前置条件
+
+- 已初始化工程
+
+### 步骤
+
+1. 分别验证 documentation/research/review/validation/operations/bugfix/migration 任务流转
+
+### 输入
+
+- 非代码任务、bugfix、operations、migration(standard)
+
+### 预期结果
+
+6 类非代码任务不强求单元测试；bugfix 显式追踪 baseline-fail；migration(standard) 要求 review 通过；review 任务要求评审无阻塞项
+
+## CASE-379 文档、受管资源与全量测试契约保持一致且版本维持 0.5.0
+
+- 类型：behavior
+- 优先级：medium
+- 模块：workflow
+- 关联 AC：AC-5
+- 需求：`.tiller/specs/modules/workflow/task-state-stats.md`
+
+### 前置条件
+
+- 完成源码、文档、受管资源与测试同步
+
+### 步骤
+
+1. 运行 lint、typecheck、build、rules 与全量测试及 package smoke
+
+### 输入
+
+- 受管文档、specs、cases 与打包产物
+
+### 预期结果
+
+必读文档满足字符预算、受管摘要一致、版本保持 0.5.0 且全量测试通过

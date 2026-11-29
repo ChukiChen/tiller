@@ -9,10 +9,8 @@ import {
   applyChanges, assertSafePath, inspectSafePaths, readTextIfExists, validateRelativePath, withProjectLock,
   type ResolvedInputPath,
 } from './files.js';
-import { runGit } from './git.js';
 import { assertGitIdentity, assertInitBaselineReady, isInitBaselineId, proveInitBaselineMerged } from './init-baseline.js';
 import { planItemForAttachment, readPlanItem } from './plans.js';
-import { findMergedIntegration, platformToken, resolvePlatformRepository } from './platform-api.js';
 import { resolveProjectRoot, resolveTaskCheckout } from './project-root.js';
 import { releaseChecklist } from './release.js';
 import { taskIdWarnings, validateTaskId } from './task-id.js';
@@ -20,33 +18,39 @@ import {
   cleanupTaskWorktrees, createTaskWorktrees, finalizeTaskCleanup, managementWorktreePath, rollbackTaskWorktrees,
   syncTaskRecordsToWorktrees, taskBranchName, writeTaskWorktreeState,
 } from './task-worktrees.js';
-import type { ProjectMetadata } from './types.js';
-import { evaluateFlow, latestAcceptance, taskStage, taskStageForTask } from './flow-check.js';
+import { evaluateFlow, evaluateTaskStages, latestAcceptance, taskStageForTask } from './flow-check.js';
 import {
-  assertTaskOpen, criteriaList, designFieldIssues, discoverTaskIds, emptyDesignTemplate, excludedPath, expectedSubject,
-  flowSize, flowType, importedCriteria, normalizeLine, parseRequirementFile, parseTask, readTask, recordSafety,
-  referencedSpecPaths, renderStructuredRequirement, renderTask, requirementFieldIssues, requirementsSubject, safeInput,
-  scopeValues, sectionBody, specMountIssues, specOverflowMessage, taskPath, terminalStage, text, writePreExisting,
-  writeTask,
+  assertTaskOpen, criteriaList, designFieldIssues, discoverTaskIds, emptyDesignTemplate,
+  excludedPath, expectedSubject, flowSize, flowType, importedCriteria, normalizeLine, parseRequirementFile,
+  readTask, recordSafety, referencedSpecPaths, renderStructuredRequirement,
+  renderTaskDocument, renderTaskState, requirementFieldIssues, requirementsSubject, safeInput, scopeValues,
+  specMountIssues, specOverflowMessage, taskPath, taskStatePath, terminalStage, text, writePreExisting,
+  writeTaskState,
 } from './flow-doc.js';
 import {
-  commitTaskRecords, currentCommit, fileDigestsBatch, mirrorPrimaryDirtyIntoWorktree, readGitStatus,
+  commitTaskRecords, currentCommit, fileDigestsBatch, mirrorPrimaryDirtyIntoWorktree, proveTaskMerged, readGitStatus,
 } from './flow-git.js';
+import { bumpStageAttempt, createInitialStages, stageRequired } from './flow-stages.js';
 import {
-  CONFIRMATION_GATES, CONFIRMATION_OBJECTS, HISTORICAL_TASK_DIRECTORY, MARKER_PREFIX, STABLE_REQUIREMENT_PREFIX,
+  CONFIRMATION_GATES, CONFIRMATION_OBJECTS, HISTORICAL_TASK_DIRECTORY, STABLE_REQUIREMENT_PREFIX, STATE_VERSION,
   TASK_DIRECTORY,
-  type FlowClosure, type FlowConfirmInput, type FlowConfirmation, type FlowGate, type FlowReview,
-  type FlowReviewFinding, type FlowReviewInput, type FlowStartInput, type FlowTask,
+  type FlowCheckOptions, type FlowClosure, type FlowConfirmInput, type FlowConfirmation, type FlowGate,
+  type FlowReview, type FlowReviewFinding, type FlowReviewInput, type FlowStartInput, type FlowTask,
 } from './flow-types.js';
 
 export type {
   FlowCheck, FlowCheckOptions, FlowCloseStatus, FlowClosure, FlowConfirmInput, FlowConfirmation, FlowCriterion,
   FlowGate, FlowMeta, FlowResult, FlowReview, FlowReviewFinding, FlowReviewInput, FlowSize, FlowStage, FlowStartInput,
-  FlowTask, FlowType, FlowVerification, FlowVerifyInput, TaskStage,
+  FlowTask, FlowType, FlowVerification, FlowVerifyInput, StageEvidence, StageId, StageStatus, TaskStage,
+  TaskStageRecord, TaskState,
 } from './flow-types.js';
-export { discoverTaskIds, readTask } from './flow-doc.js';
+export {
+  discoverLegacyTaskIds, discoverTaskIds, readTask, readTaskStateIfPresent, renderTaskDocument, renderTaskState,
+  taskPath, taskStatePath,
+} from './flow-doc.js';
+export { STAGE_BLUEPRINTS, STAGE_NAMES, createInitialStages, hasStage, stageBlueprint, stageRequired } from './flow-stages.js';
 export { treeDigest } from './flow-git.js';
-export { checkFlow, inspectFlow, taskStage } from './flow-check.js';
+export { checkFlow, evaluateTaskStages, inspectFlow, taskStage } from './flow-check.js';
 export { verifyFlow } from './flow-verify.js';
 
 const CONFIRM_COMMIT_MESSAGES: Record<FlowGate, string> = {
@@ -54,6 +58,25 @@ const CONFIRM_COMMIT_MESSAGES: Record<FlowGate, string> = {
   design: 'chore: 设计确认',
   acceptance: 'chore: 验收确认',
 };
+
+async function persistTaskState(
+  root: string,
+  id: string,
+  previousStateContent: string,
+  draft: FlowTask,
+  options: FlowCheckOptions = {},
+): Promise<FlowTask> {
+  const live = await evaluateTaskStages(root, id, draft, options);
+  const next: FlowTask = {
+    ...draft,
+    stages: live.stages,
+    snapshotStage: live.stage.stage,
+    snapshotStageReason: live.stage.reason,
+  };
+  const afterState = renderTaskState(next);
+  await writeTaskState(root, id, previousStateContent, afterState, next.meta.preExisting);
+  return { ...next, stateContent: afterState };
+}
 
 export async function startFlow(rootInput: string, idInput: string, input: FlowStartInput) {
   const root = path.resolve(rootInput);
@@ -73,12 +96,15 @@ export async function startFlow(rootInput: string, idInput: string, input: FlowS
   const summary = input.summary === undefined ? undefined : safeInput(text(input.summary, '任务摘要', 200), '任务摘要');
   if ((input.plan === undefined) !== (input.item === undefined)) fail('INVALID_FLOW_INPUT', '--plan 和 --item 必须同时提供。');
   const relative = taskPath(idInput);
+  const stateRelative = taskStatePath(idInput);
   await assertGitIdentity(root);
   return withProjectLock(root, async () => {
     const metadata = await readProjectMetadata(root);
     if (input.skipInitGate) warnings.push('已通过 --skip-init-gate 跳过初始化基线门禁。');
     else await assertInitBaselineReady(root, metadata);
-    if (await readTextIfExists(root, relative) !== null) fail('TASK_EXISTS', `任务 ${idInput} 已存在，不能覆盖。`);
+    if (await readTextIfExists(root, relative) !== null || await readTextIfExists(root, stateRelative) !== null) {
+      fail('TASK_EXISTS', `任务 ${idInput} 已存在，不能覆盖。`);
+    }
     let requirementFile: string | undefined;
     let requirement: string;
     let requirementContent: string | undefined;
@@ -140,25 +166,40 @@ export async function startFlow(rootInput: string, idInput: string, input: FlowS
       }
     }
     const created = new Date().toISOString();
+    const stages = createInitialStages(type, size, created);
+    const needsDesignTemplate = stageRequired({ stages }, 'design');
     const structuredRequirement = renderStructuredRequirement(requirement, criteria, requirementFile, requirementContent);
-    const task = {
+    const task: Omit<FlowTask, 'content' | 'path' | 'stateContent' | 'statePath'> = {
       meta: {
-        version: 1 as const, id: idInput, type, size, created, base, scope, preExisting,
-        format: 'structured' as const,
+        version: STATE_VERSION, id: idInput, type, size, created, base, scope, preExisting,
+        format: 'structured',
         ...(plan && item ? { plan, item } : {}), ...(slug ? { slug } : {}), ...(summary ? { summary } : {}),
         ...(requirementFile ? { requirementFile } : {}),
       },
-      title, requirement: structuredRequirement,
-      design: size === 'standard' ? emptyDesignTemplate() : '', criteria,
-      confirmations: [], verifications: [], closures: [], review: null,
+      title,
+      requirement: structuredRequirement,
+      design: needsDesignTemplate ? emptyDesignTemplate() : '',
+      criteria,
+      stages,
+      confirmations: [],
+      verifications: [],
+      closures: [],
+      review: null,
+      updatedAt: created,
+      snapshotStage: '已开始',
+      snapshotStageReason: '任务已建立，等待需求确认。',
     };
-    const content = renderTask(task);
+    const docContent = renderTaskDocument(task);
+    const stateContent = renderTaskState(task);
     const worktrees = await createTaskWorktrees(root, metadata, { id: idInput, type, ...(slug ? { slug } : {}) });
     const recordRoot = managementWorktreePath(root, worktrees);
     try {
       await writePreExisting(root, idInput, preExisting);
       await mkdir(path.dirname(path.join(recordRoot, relative)), { recursive: true });
-      await applyChanges(recordRoot, [{ path: relative, before: null, after: content }]);
+      await applyChanges(recordRoot, [
+        { path: relative, before: null, after: docContent },
+        { path: stateRelative, before: null, after: stateContent },
+      ]);
       await mirrorPrimaryDirtyIntoWorktree(root, recordRoot, idInput, initialDirty);
       await syncTaskRecordsToWorktrees(root, worktrees);
     } catch (error) {
@@ -172,7 +213,8 @@ export async function startFlow(rootInput: string, idInput: string, input: FlowS
     try { await writeTaskWorktreeState(root, worktrees); }
     catch (error) { warnings.push(`任务 worktree 已创建，但本机清单写入失败；close 将按约定布局清理：${(error as Error).message}`); }
     return {
-      id: idInput, path: relative, type, size, base, scope, criteria, worktreeRoot: worktrees.root,
+      id: idInput, path: relative, statePath: stateRelative, type, size, base, scope, criteria, stages,
+      worktreeRoot: worktrees.root,
       worktrees: worktrees.worktrees.map(item => ({ repository: item.repository, path: item.path, branch: item.branch })),
       warnings, ...(plan && item ? { plan, item } : {}),
       ...(slug ? { slug } : {}), ...(summary ? { summary } : {}),
@@ -192,20 +234,20 @@ export async function attachFlowTask(rootInput: string, id: string, plan: string
     if (task.meta.plan || task.meta.item) {
       if (task.meta.plan === plan && task.meta.item === item) {
         return {
-          id, path: task.path, plan, item, size: task.meta.size, changed: false,
+          id, path: task.path, statePath: task.statePath, plan, item, size: task.meta.size, changed: false,
           next: `tiller plan status ${plan}`,
         };
       }
       fail('TASK_PLAN_CONFLICT', `任务 ${id} 已挂到 ${task.meta.plan}/${task.meta.item}；不会静默改挂，请先人工核对。`);
     }
-    const next = { ...task, meta: { ...task.meta, plan, item } };
-    const { content: _content, path: _path, ...body } = next;
-    await writeTask(root, id, task.content, renderTask(body, sectionBody(task.content, '自检')), body.meta.preExisting);
+    const at = new Date().toISOString();
+    const draft: FlowTask = { ...task, meta: { ...task.meta, plan, item }, updatedAt: at };
+    await writeTaskState(root, id, task.stateContent, renderTaskState(draft), draft.meta.preExisting);
     const warnings = task.meta.size === planned.item.size
       ? []
       : [`任务规模 ${task.meta.size} 与规划条目 ${item} 的 ${planned.item.size} 不同；已保留任务记录，仅报告差异。`];
     return {
-      id, path: task.path, plan, item, size: task.meta.size, changed: true,
+      id, path: task.path, statePath: task.statePath, plan, item, size: task.meta.size, changed: true,
       ...(warnings.length ? { warnings } : {}), next: `tiller plan status ${plan}`,
     };
   });
@@ -216,34 +258,35 @@ export async function resumeFlow(rootInput: string, id?: string) {
   await readProjectMetadata(root);
   if (id) {
     const task = await readTask(root, id);
-    const stage = await taskStageForTask(root, id, task);
+    const { stages, stage } = await evaluateTaskStages(root, id, task);
     return {
       id, title: task.title, type: task.meta.type, size: task.meta.size, scope: task.meta.scope,
-      path: task.path, ...(task.meta.plan && task.meta.item ? { plan: task.meta.plan, item: task.meta.item } : {}),
+      path: task.path, statePath: task.statePath,
+      ...(task.meta.plan && task.meta.item ? { plan: task.meta.plan, item: task.meta.item } : {}),
       ...(task.meta.slug ? { slug: task.meta.slug } : {}), ...(task.meta.summary ? { summary: task.meta.summary } : {}),
       ...(task.meta.requirementFile ? { requirementFile: task.meta.requirementFile } : {}),
-      stage: stage.stage, stageReason: stage.reason,
+      stage: stage.stage, stageReason: stage.reason, stages,
       requirement: task.requirement, criteria: task.criteria, confirmations: task.confirmations, verifications: task.verifications,
       closures: task.closures, review: task.review,
     };
   }
+  const primary = await resolveProjectRoot(rootInput);
   const tasks = [];
-  for (const taskId of await discoverTaskIds(await resolveProjectRoot(rootInput))) {
+  for (const taskId of await discoverTaskIds(primary)) {
     try {
       const checkout = (await resolveTaskCheckout(rootInput, taskId)).taskRoot;
-      const content = await readTextIfExists(checkout, taskPath(taskId));
-      if (content?.includes(MARKER_PREFIX)) {
-        const task = parseTask(content, taskId, taskPath(taskId));
-        const stage = await taskStageForTask(checkout, taskId, task);
-        tasks.push({
-          id: taskId, title: task.title, type: task.meta.type, size: task.meta.size, path: task.path,
-          ...(task.meta.plan && task.meta.item ? { plan: task.meta.plan, item: task.meta.item } : {}),
-          ...(task.meta.slug ? { slug: task.meta.slug } : {}), ...(task.meta.summary ? { summary: task.meta.summary } : {}),
-          stage: stage.stage, stageReason: stage.reason,
-          confirmed: task.confirmations.length, verified: task.verifications.length,
-        });
-      }
-    } catch { /* Other task formats are outside the default flow index. */ }
+      const task = await readTask(checkout, taskId);
+      const { stages, stage } = await evaluateTaskStages(checkout, taskId, task);
+      tasks.push({
+        id: taskId, title: task.title, type: task.meta.type, size: task.meta.size,
+        path: task.path, statePath: task.statePath,
+        ...(task.meta.plan && task.meta.item ? { plan: task.meta.plan, item: task.meta.item } : {}),
+        ...(task.meta.slug ? { slug: task.meta.slug } : {}), ...(task.meta.summary ? { summary: task.meta.summary } : {}),
+        stage: stage.stage, stageReason: stage.reason,
+        stages: stages.map(entry => ({ id: entry.id, name: entry.name, required: entry.required, status: entry.status })),
+        confirmed: task.confirmations.length, verified: task.verifications.length,
+      });
+    } catch { /* Legacy or unreadable task directories are skipped in the list index. */ }
   }
   return { tasks };
 }
@@ -275,25 +318,83 @@ async function confirmFlowWithRoot(root: string, id: string, gateInput: string, 
       const safety = recordSafety(task.design);
       if (safety.length) fail('UNSAFE_RECORD', `设计正文${safety.join('；')}`);
     }
+    let checkedForAcceptance: Awaited<ReturnType<typeof evaluateFlow>> | undefined;
     if (gate === 'acceptance') {
-      const checked = await evaluateFlow(root, id, task, {
+      checkedForAcceptance = await evaluateFlow(root, id, task, {
         allowReported: input.allowReported === true,
         ignoreAcceptance: true,
       });
-      if (!checked.ready) fail('NOT_READY', `技术自检未通过：${checked.issues.join('；')}`);
+      if (!checkedForAcceptance.ready) fail('NOT_READY', `技术自检未通过：${checkedForAcceptance.issues.join('；')}`);
     }
     const commit = await currentCommit(root, input.commit);
     const subject = expectedSubject(task, gate, commit);
     const object = CONFIRMATION_OBJECTS[gate];
-    const confirmation: FlowConfirmation = { gate, object, quote: normalizeLine(quote), by, commit, subject, at: new Date().toISOString() };
-    const next = { ...task, confirmations: [...task.confirmations.filter(item => item.gate !== gate), confirmation] };
-    const { content: _content, path: _path, ...body } = next;
-    await writeTask(root, id, task.content, renderTask(body, sectionBody(task.content, '自检')), body.meta.preExisting);
+    const at = new Date().toISOString();
+    const confirmation: FlowConfirmation = { gate, object, quote: normalizeLine(quote), by, commit, subject, at };
+    const nextConfirmations = [...task.confirmations.filter(item => item.gate !== gate), confirmation];
+    if (gate === 'acceptance' && checkedForAcceptance) {
+      const stages = bumpStageAttempt(checkedForAcceptance.stages, 'acceptance', at).map(entry => entry.id === 'acceptance'
+        ? {
+            ...entry,
+            status: 'passed' as const,
+            updatedAt: at,
+            completedAt: at,
+            summary: `${by} 已验收（${commit.slice(0, 12)}）`,
+            evidence: { by, commit, subject },
+          }
+        : entry);
+      const next: FlowTask = {
+        ...task,
+        stages,
+        confirmations: nextConfirmations,
+        updatedAt: at,
+        snapshotStage: '已验收',
+        snapshotStageReason: '交付验收有效。',
+      };
+      await writeTaskState(root, id, task.stateContent, renderTaskState(next), next.meta.preExisting);
+    } else if (task.verifications.length === 0) {
+      const summary = `${by} 已确认（${commit.slice(0, 12)}）`;
+      const stages = bumpStageAttempt(task.stages, gate, at).map(entry => entry.id === gate
+        ? {
+            ...entry,
+            status: 'passed' as const,
+            updatedAt: at,
+            completedAt: at,
+            summary,
+            evidence: { by, commit, subject },
+          }
+        : entry);
+      const snapshotStage = gate === 'design' ? '设计已确认' as const : '需求已确认' as const;
+      const snapshotStageReason = gate === 'requirements'
+        ? (stageRequired({ stages }, 'design')
+          ? (task.design.trim() ? '需求确认有效，等待设计确认。' : '需求确认有效，等待填写设计。')
+          : stageRequired({ stages }, 'verify') ? '需求确认有效，等待验证。'
+            : stageRequired({ stages }, 'review') ? '需求确认有效，等待完成独立评审。' : '需求确认有效，等待交付验收。')
+        : (stageRequired({ stages }, 'verify') ? '设计确认有效，等待验证。' : '设计确认有效，等待交付验收。');
+      const next: FlowTask = {
+        ...task,
+        stages,
+        confirmations: nextConfirmations,
+        updatedAt: at,
+        snapshotStage,
+        snapshotStageReason,
+      };
+      await writeTaskState(root, id, task.stateContent, renderTaskState(next), next.meta.preExisting);
+    } else {
+      const bumpedStages = bumpStageAttempt(task.stages, gate, at);
+      const draft: FlowTask = {
+        ...task,
+        stages: bumpedStages,
+        confirmations: nextConfirmations,
+        updatedAt: at,
+      };
+      await persistTaskState(root, id, task.stateContent, draft, { allowReported: input.allowReported === true });
+    }
     const committed = await commitTaskRecords(root, id, CONFIRM_COMMIT_MESSAGES[gate]);
     if (committed.warning) warnings.push(committed.warning);
     return {
       id, gate, confirmed: true, object, by, ...(confirmation.quote ? { quote: confirmation.quote } : {}),
-      commit, subject, path: task.path,
+      commit, subject, path: task.path, statePath: task.statePath,
       ...(committed.commit ? { recordsCommit: committed.commit } : {}),
       ...(warnings.length ? { warnings } : {}),
     };
@@ -342,12 +443,12 @@ export async function reviewFlow(rootInput: string, id: string, input: FlowRevie
     append(input.findings, false);
     append(input.blocking, true);
     const review: FlowReview = { by, at, findings };
-    const nextTask = { ...task, review };
-    const { content: _content, path: _path, ...body } = nextTask;
-    await writeTask(root, id, task.content, renderTask(body, sectionBody(task.content, '自检')), body.meta.preExisting);
+    const bumpedStages = bumpStageAttempt(task.stages, 'review', at);
+    const draft: FlowTask = { ...task, stages: bumpedStages, review, updatedAt: at };
+    await persistTaskState(root, id, task.stateContent, draft);
     const openBlockers = findings.filter(item => item.blocking && !item.resolved);
     return {
-      id, path: task.path, by, at, reviewed: true, ready: openBlockers.length === 0,
+      id, path: task.path, statePath: task.statePath, by, at, reviewed: true, ready: openBlockers.length === 0,
       findings, openBlockers: openBlockers.map(item => item.id), warnings,
       next: openBlockers.length ? `修复后用 --resolve 清除阻塞项，再运行 tiller check ${id}` : `运行 tiller check ${id} 后验收`,
     };
@@ -364,56 +465,9 @@ export async function releaseFlow(rootInput: string, id: string) {
     ...(acceptance?.commit ? { acceptanceCommit: acceptance.commit } : {}), scope: task.meta.scope,
   });
   return {
-    id, path: task.path, stage: stage.stage, stageReason: stage.reason,
+    id, path: task.path, statePath: task.statePath, stage: stage.stage, stageReason: stage.reason,
     ...(acceptance?.commit ? { acceptanceCommit: acceptance.commit } : {}), ...checklist,
   };
-}
-
-interface TaskMergeProof { merged: boolean; detail: string }
-
-async function proveTaskMerged(root: string, taskRoot: string, id: string, metadata: ProjectMetadata,
-  task: FlowTask): Promise<TaskMergeProof> {
-  const relative = taskPath(id);
-  const current = await readTextIfExists(taskRoot, relative);
-  const tracked = await runGit(root, ['show', `HEAD:${relative}`]);
-  if (current !== null && tracked.ok && tracked.stdout === current) {
-    return { merged: true, detail: `主检出的跟踪任务记录与 ${id} 的当前验收记录一致。` };
-  }
-
-  const branch = taskBranchName(task.meta);
-  const tip = await runGit(root, ['rev-parse', '--verify', `refs/heads/${branch}`]);
-  if (tip.ok) {
-    const candidates = [
-      'HEAD', 'refs/heads/main', 'refs/heads/master',
-      'refs/remotes/origin/main', 'refs/remotes/origin/master',
-    ];
-    for (const candidate of candidates) {
-      if ((await runGit(root, ['merge-base', '--is-ancestor', tip.stdout.trim(), candidate])).ok) {
-        return { merged: true, detail: `任务分支 ${branch} 已进入 ${candidate} 的历史。` };
-      }
-    }
-  }
-
-  let detail = '平台未确认该任务分支已合入';
-  if (!tip.ok) {
-    detail = `无法读取任务分支 ${branch} 的当前 tip，不能证明合入`;
-    return { merged: false, detail };
-  }
-  try {
-    const repository = await resolvePlatformRepository(root, metadata.platform ?? 'github');
-    const token = platformToken(repository.platform);
-    if (!token) {
-      detail = `缺少 ${repository.platform === 'github' ? 'GITHUB_TOKEN/GH_TOKEN' : 'GITLAB_TOKEN/GL_TOKEN'}，无法确认平台合入状态`;
-    } else {
-      const merged = await findMergedIntegration(repository, token, branch, tip.stdout.trim());
-      if (merged) {
-        return { merged: true, detail: `平台已确认任务分支 ${branch} 当前 tip 的 PR/MR #${merged.number} 合入。` };
-      }
-    }
-  } catch (error) {
-    detail = `平台合入状态查询失败：${(error as Error).message}`;
-  }
-  return { merged: false, detail };
 }
 
 export async function closeFlow(rootInput: string, id: string, reasonInput: string, abandon = false,
@@ -472,9 +526,10 @@ export async function closeFlow(rootInput: string, id: string, reasonInput: stri
       }
       await finalizeTaskCleanup(root, id);
       const warnings = [...cleanup.warnings, ...branchCleanup.warnings];
-      const recordAvailable = await readTextIfExists(root, taskPath(id)) !== null;
+      const recordAvailable = await readTextIfExists(root, taskStatePath(id)) !== null;
       return {
-        id, stage: current.stage, stageReason: '交付验收有效；本机清理完成。', reason, at, path: task.path,
+        id, stage: current.stage, stageReason: '交付验收有效；本机清理完成。', reason, at,
+        path: task.path, statePath: task.statePath,
         worktrees: cleanup.removedWorktrees, missingWorktrees: cleanup.missingWorktrees, logsRemoved: cleanup.logsRemoved,
         branch: branchCleanup, ...(warnings.length ? { warnings } : {}),
         next: recordAvailable
@@ -494,7 +549,8 @@ export async function closeFlow(rootInput: string, id: string, reasonInput: stri
     await finalizeTaskCleanup(root, id);
     const warnings = [...cleanup.warnings, ...branchCleanup.warnings];
     return {
-      id, stage: '已放弃', stageReason: '任务已放弃；本机任务事实已清理。', reason, at: closure.at, path: task.path,
+      id, stage: '已放弃', stageReason: '任务已放弃；本机任务事实已清理。', reason, at: closure.at,
+      path: task.path, statePath: task.statePath,
       worktrees: cleanup.removedWorktrees, missingWorktrees: cleanup.missingWorktrees, logsRemoved: cleanup.logsRemoved,
       branch: branchCleanup, ...(warnings.length ? { warnings } : {}),
       next: '任务已放弃；本机 task/worktree/分支已清理，共享任务记录未改写。',
@@ -510,14 +566,14 @@ export async function reopenFlow(rootInput: string, id: string, reasonInput: str
     if (!terminalStage(task) && (await taskStageForTask(root, id, task)).stage !== '已验收') {
       fail('TASK_NOT_CLOSED', '任务尚未进入已验收或终止阶段，不能 reopen。');
     }
-    const event: FlowClosure = { action: 'reopen', reason, at: new Date().toISOString() };
-    const next = { ...task, closures: [...task.closures, event] };
-    const { content: _content, path: _path, ...body } = next;
-    await writeTask(root, id, task.content, renderTask(body, sectionBody(task.content, '自检')), body.meta.preExisting);
-    const stage = await taskStage(root, id);
+    const at = new Date().toISOString();
+    const event: FlowClosure = { action: 'reopen', reason, at };
+    const draft: FlowTask = { ...task, closures: [...task.closures, event], updatedAt: at };
+    const persisted = await persistTaskState(root, id, task.stateContent, draft);
     return {
-      id, stage: stage.stage, stageReason: stage.reason, reason, at: event.at, path: task.path,
-      next: stage.stage === '已验收' ? `tiller close ${id} --reason "<原因>"` : `tiller resume ${id}`,
+      id, stage: persisted.snapshotStage, stageReason: persisted.snapshotStageReason,
+      reason, at: event.at, path: task.path, statePath: task.statePath,
+      next: persisted.snapshotStage === '已验收' ? `tiller close ${id} --reason "<原因>"` : `tiller resume ${id}`,
     };
   });
 }

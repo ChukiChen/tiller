@@ -10,7 +10,6 @@ import { taskIdWarnings, validateTaskId } from './task-id.js';
 import type { FlowStage } from './flow.js';
 
 const PLAN_DIRECTORY = '.tiller/plans';
-const TASK_DIRECTORY = '.tiller/task';
 const PLAN_VERSION = 1;
 const PLAN_MARKER = '<!-- tiller-plan:v1 ';
 const PLAN_MARKER_END = ' -->';
@@ -235,7 +234,7 @@ function parseMeta(raw: string, id: string): PlanMeta {
 }
 
 function withoutPlanMarker(content: string): string {
-  return content.replace(/^<!-- tiller-plan:v1 \{.*\} -->\n?/mu, '').replace(/\r\n/gu, '\n').trimEnd();
+  return content.replace(/\r\n?/gu, '\n').replace(/^<!-- tiller-plan:v1 \{.*\} -->\n?/mu, '').trimEnd();
 }
 
 function visiblePlan(meta: PlanMeta): string {
@@ -359,24 +358,19 @@ async function currentCommit(root: string, requested?: string): Promise<string> 
 
 async function taskLinks(root: string, planId: string): Promise<Map<string, { id: string; stage: FlowStage; accepted: boolean }[]>> {
   const result = new Map<string, { id: string; stage: FlowStage; accepted: boolean }[]>();
-  const { discoverTaskIds, taskStage } = await import('./flow.js');
+  const { discoverTaskIds, readTaskStateIfPresent, taskStage } = await import('./flow.js');
   const { resolveTaskCheckout } = await import('./project-root.js');
   for (const taskId of await discoverTaskIds(root)) {
-    let content: string | null;
+    let state;
     try {
       const checkout = (await resolveTaskCheckout(root, taskId)).taskRoot;
-      content = await readTextIfExists(checkout, `${TASK_DIRECTORY}/${taskId}/task.md`);
+      state = await readTaskStateIfPresent(checkout, taskId);
     } catch { continue; }
-    if (!content) continue;
-    const marker = /<!-- tiller-task:v1 (\{.*\}) -->/u.exec(content);
-    if (!marker) continue;
-    let meta: Record<string, unknown>;
-    try { meta = JSON.parse(marker[1]!) as Record<string, unknown>; } catch { continue; }
-    if (meta.plan !== planId || typeof meta.item !== 'string') continue;
-    const links = result.get(meta.item) ?? [];
+    if (!state || state.plan !== planId || typeof state.item !== 'string') continue;
+    const links = result.get(state.item) ?? [];
     const stage = await taskStage(root, taskId);
     links.push({ id: taskId, stage: stage.stage, accepted: stage.stage === '已验收' || stage.stage === '已关闭' });
-    result.set(meta.item, links);
+    result.set(state.item, links);
   }
   return result;
 }

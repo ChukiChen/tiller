@@ -50,6 +50,10 @@ export function taskRecoveryRecordPath(id: string): string {
   return relativePath(taskRecoveryRoot(id), '.tiller/task', id, 'task.md');
 }
 
+export function taskRecoveryStatePath(id: string): string {
+  return relativePath(taskRecoveryRoot(id), '.tiller/task', id, 'state.json');
+}
+
 function worktreeRoot(id: string): string {
   return relativePath(taskLocalRoot(id), 'worktrees');
 }
@@ -197,7 +201,7 @@ async function prepareCwdForCleanup(root: string, id: string, states: TaskWorktr
 async function preserveTaskRecovery(root: string, id: string, taskRoot: string | undefined,
   states: TaskWorktreeState[]): Promise<void> {
   const recordDirectory = relativePath('.tiller/task', id);
-  const recordFile = relativePath(recordDirectory, 'task.md');
+  const recordFiles = [relativePath(recordDirectory, 'state.json'), relativePath(recordDirectory, 'task.md')];
   const candidates = [
     ...(taskRoot === undefined ? [] : [path.resolve(taskRoot)]),
     path.resolve(root),
@@ -205,13 +209,18 @@ async function preserveTaskRecovery(root: string, id: string, taskRoot: string |
   ];
   let source: string | null = null;
   for (const candidate of [...new Set(candidates)]) {
-    if (await pathExists(path.resolve(candidate, ...recordFile.split('/')))) {
+    let found = false;
+    for (const file of recordFiles) {
+      if (await pathExists(path.resolve(candidate, ...file.split('/')))) { found = true; break; }
+    }
+    if (found) {
       source = candidate;
       break;
     }
   }
   if (source === null) {
-    if (await pathExists(await assertSafePath(root, taskRecoveryRecordPath(id)))) return;
+    if (await pathExists(await assertSafePath(root, taskRecoveryStatePath(id)))
+      || await pathExists(await assertSafePath(root, taskRecoveryRecordPath(id)))) return;
     // Initialization baselines have no task record; their retry is identified by project metadata.
     return;
   }

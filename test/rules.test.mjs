@@ -32,7 +32,7 @@ test('CASE-103 core and usage describe the only supported default-flow record pa
   assert.match(core, /小改动 \| 需求确认 → 实现 → 验证/u);
   assert.match(core, /标准\/大功能 \| 需求确认 → 设计确认 → 实现 → 验证/u);
   assert.match(core, /规划不是默认人工节点/u);
-  assert.match(core, /轻量任务只维护 `\.tiller\/task\/<id>\/task\.md`/u);
+  assert.match(core, /轻量任务维护 `\.tiller\/task\/<id>\/task\.md`.*`state\.json`/u);
   assert.match(core, /确认绑定 `task\.md` 的结构化正文/u);
   assert.match(core, /原话可选/u);
   assert.match(core, /不提交全文快照.*自举工程或安装包/u);
@@ -43,13 +43,13 @@ test('CASE-103 core and usage describe the only supported default-flow record pa
   assert.match(core, /版本号只在正式发布时修改/u);
   assert.doesNotMatch(core, /advanced|上一版本升级/u);
   const usage = read('usage.md');
-  for (const command of ['start', 'resume', 'confirm', 'verify', 'review', 'check', 'accept', 'release', 'close', 'pr']) assert.ok(usage.includes(`tiller ${command}`), command);
+  for (const command of ['start', 'resume', 'confirm', 'verify', 'review', 'check', 'accept', 'release', 'close', 'pr', 'stats']) assert.ok(usage.includes(`tiller ${command}`), command);
   assert.match(usage, /PATH 中的 `tiller`/u);
   assert.match(usage, /reopen/u);
   assert.match(usage, /--size small/u);
   assert.match(usage, /standard 另生成/u);
   assert.match(usage, /\.tiller\/cases\//u);
-  assert.match(usage, /单任务只有 `\.tiller\/task\/<id>\/task\.md`/u);
+  assert.match(usage, /单任务维护 `\.tiller\/task\/<id>\/task\.md`.*`state\.json`/u);
   assert.match(usage, /`--quote` 可选/u);
   assert.match(usage, /`--by` 默认取 `git config user\.name`/u);
   assert.match(usage, /--abandon/u);
@@ -282,7 +282,7 @@ test('CASE-048 global cases use module kinds and scenarios with resolvable named
   const kinds = ['behavior', 'interface', 'performance', 'security'];
   const library = await readCaseLibrary(repository);
   assert.deepEqual(library.issues, []);
-  assert.equal(library.cases.length, 352);
+  assert.equal(library.cases.length, 357);
   const ids = library.cases.map(item => item.id);
   assert.equal(new Set(ids).size, ids.length);
   assert.ok(ids.every(id => /^CASE-\d{3}$/u.test(id)));
@@ -291,7 +291,7 @@ test('CASE-048 global cases use module kinds and scenarios with resolvable named
     { module: 'initialization', behavior: 40, interface: 10, performance: 7, security: 10 },
     { module: 'standards', behavior: 22, interface: 15, performance: 0, security: 0 },
     { module: 'verification', behavior: 19, interface: 15, performance: 22, security: 4 },
-    { module: 'workflow', behavior: 111, interface: 68, performance: 0, security: 7 },
+    { module: 'workflow', behavior: 115, interface: 69, performance: 0, security: 7 },
   ]);
   assert.equal(library.scenarios.length, 2);
   for (const item of library.scenarios) assert.ok(item.modules.length > 0 && item.modules.every(module => specs.includes(module)));
@@ -331,7 +331,7 @@ test('CASE-048 global cases use module kinds and scenarios with resolvable named
 test('CASE-245 全局用例库同步文档 CLI 名称与版本', async () => {
   const library = await readCaseLibrary(repository);
   assert.deepEqual(library.issues, []);
-  assert.equal(library.cases.length, 352);
+  assert.equal(library.cases.length, 357);
   const added = library.cases.filter(item => Number(item.id.slice(5)) >= 242 && Number(item.id.slice(5)) <= 245);
   assert.deepEqual(added.map(item => item.id), ['CASE-242', 'CASE-243', 'CASE-244', 'CASE-245']);
   const standards = library.modules.find(item => item.module === 'standards');
@@ -664,8 +664,13 @@ test('CASE-163 recent accepted tasks are closed without fabricating legacy accep
     const relative = `.tiller/task/${id}/task.md`;
     put(root, relative, readFileSync(join(repository, relative), 'utf8'));
   }
-  const stages = new Map(success(cli(root, 'resume')).tasks.map(item => [item.id, item.stage]));
-  for (const id of ids) assert.equal(stages.get(id), '已关闭', id);
+  assert.deepEqual(success(cli(root, 'resume')).tasks, []);
+  const stats = success(cli(root, 'stats'));
+  assert.equal(stats.total, 0);
+  assert.equal(stats.skippedLegacy, ids.length);
+  for (const id of ids) {
+    assert.equal(existsSync(join(root, `.tiller/task/${id}/state.json`)), false, id);
+  }
 });
 
 test('CASE-164 historical empty AC cases stay warned without fabricated backfill', async () => {
