@@ -1,0 +1,107 @@
+{
+  "version": 2,
+  "id": "20261129-acceptance-effort-prompt",
+  "title": "验收自检回显耗时与人工基线并在交付指引中顺带汇报",
+  "type": "improvement",
+  "size": "small",
+  "stage": "需求已确认",
+  "stageReason": "需求确认有效，等待验证。",
+  "createdAt": "2026-11-29T12:56:19.399Z",
+  "updatedAt": "2026-11-29T12:57:59.300Z",
+  "base": "3c39c57ccd4c33eaed50d105b6eed60fca9f0890",
+  "scope": [
+    "."
+  ],
+  "format": "structured",
+  "slug": "acceptance-effort-prompt",
+  "summary": "验收自检回显耗时与人工基线并在交付规则顺带汇报",
+  "stages": [
+    {
+      "id": "requirements",
+      "name": "需求确认",
+      "required": true,
+      "status": "passed",
+      "attempts": 1,
+      "updatedAt": "2026-11-29T12:57:59.300Z",
+      "summary": "ChukiChen 已确认（3c39c57ccd4c）",
+      "completedAt": "2026-11-29T12:57:59.300Z",
+      "evidence": {
+        "by": "ChukiChen",
+        "commit": "3c39c57ccd4c33eaed50d105b6eed60fca9f0890",
+        "subject": "6489763571072e8532b94081ae808700526aba190c140d8077fdf61aef99c77f"
+      }
+    },
+    {
+      "id": "cases",
+      "name": "用例设计",
+      "required": true,
+      "status": "pending",
+      "attempts": 0,
+      "updatedAt": "2026-11-29T12:56:19.399Z",
+      "summary": "待补充全局用例"
+    },
+    {
+      "id": "verify",
+      "name": "测试验证",
+      "required": true,
+      "status": "pending",
+      "attempts": 0,
+      "updatedAt": "2026-11-29T12:56:19.399Z",
+      "summary": "待执行验证"
+    },
+    {
+      "id": "review",
+      "name": "独立评审",
+      "required": false,
+      "status": "skipped",
+      "attempts": 0,
+      "updatedAt": "2026-11-29T12:56:19.399Z",
+      "summary": "按需执行"
+    },
+    {
+      "id": "acceptance",
+      "name": "交付验收",
+      "required": true,
+      "status": "pending",
+      "attempts": 0,
+      "updatedAt": "2026-11-29T12:56:19.399Z",
+      "summary": "待交付验收"
+    }
+  ],
+  "timing": {
+    "mode": "estimated",
+    "idleGapMs": 600000,
+    "wallClockMs": 99901,
+    "activeMs": 22006,
+    "verifyMs": 0,
+    "humanWaitMs": 77895,
+    "idleMs": 0,
+    "byStage": {
+      "requirements": 22006
+    },
+    "samples": 4
+  },
+  "effort": {
+    "humanEstimateMs": 1800000,
+    "formulaMs": 1800000,
+    "source": "formula",
+    "complexity": "low",
+    "complexitySource": "auto",
+    "basis": "improvement/small/low, 2 AC, 1 files, +20/-0 doc",
+    "updatedAt": "2026-11-29T12:57:59.300Z"
+  },
+  "confirmations": [
+    {
+      "gate": "requirements",
+      "object": "需求正文（目标、范围与验收条件）",
+      "quote": "",
+      "by": "ChukiChen",
+      "commit": "3c39c57ccd4c33eaed50d105b6eed60fca9f0890",
+      "subject": "6489763571072e8532b94081ae808700526aba190c140d8077fdf61aef99c77f",
+      "at": "2026-11-29T12:57:59.300Z"
+    }
+  ],
+  "verifications": [],
+  "review": null,
+  "closures": []
+}
