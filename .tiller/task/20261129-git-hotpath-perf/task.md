@@ -108,11 +108,11 @@
 
 | 部分 | 确认人 | 时间 | 短提交 | 原话 |
 | --- | --- | --- | --- | --- |
-| 设计 | ChukiChen | 2026-11-29T02:25:54.312Z | 01a2658022f3 | 确认需求与设计，20261129-test-speed-optimization 清理掉 |
 | 需求 | ChukiChen | 2026-11-29T03:23:05.996Z | dfb6b3f1123e | 确认追加需求与设计 |
+| 设计 | ChukiChen | 2026-11-29T03:23:07.298Z | cab673777bab | 确认追加需求与设计 |
 
-<!-- tiller-confirm:v1 {"gate":"design","object":"设计正文","subject":"b2f54e814eaeba1698c74588cfc17d65f2f48ffdab2400a1222f98edf98106c9","commit":"01a2658022f351f1f5c06c24286887dd5ddd29b8","by":"ChukiChen","quote":"确认需求与设计，20261129-test-speed-optimization 清理掉","at":"2026-11-29T02:25:54.312Z"} -->
 <!-- tiller-confirm:v1 {"gate":"requirements","object":"需求正文（目标、范围与验收条件）","subject":"7aad0e960eaf5e6e6baba9bd958efde9f641a7d96891cf338ed22a5ed8f5528f","commit":"dfb6b3f1123eac955248123f210d6a3d5d4a1dbd","by":"ChukiChen","quote":"确认追加需求与设计","at":"2026-11-29T03:23:05.996Z"} -->
+<!-- tiller-confirm:v1 {"gate":"design","object":"设计正文","subject":"024976ff81270de7993c93ce02c1c88e1294bb9c7cce7792de70bf2cdd7a0757","commit":"cab673777bab02380c426e2a28a3de7fefe6d66c","by":"ChukiChen","quote":"确认追加需求与设计","at":"2026-11-29T03:23:07.298Z"} -->
 
 ## 验证
 
