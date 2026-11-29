@@ -45,9 +45,12 @@ async function switchAway(root: string, branch: string): Promise<boolean> {
 }
 
 async function deleteLocal(root: string, branch: string, label: string, result: BranchCleanupResult): Promise<void> {
-  if (!(await branchExists(root, branch))) return;
-  const current = await runGit(root, ['branch', '--show-current']);
-  if (current.ok && current.stdout.trim() === branch && !(await switchAway(root, branch))) {
+  const listed = await runGit(root, ['branch', '--list', '--', branch]);
+  if (!listed.ok) return;
+  const line = listed.stdout.split(/\r?\n/u).find(entry => entry.trim().length > 0);
+  if (!line) return;
+  const isCurrent = line.startsWith('* ');
+  if (isCurrent && !(await switchAway(root, branch))) {
     result.failures.push(`${label}当前检出 ${branch}，且无法安全切换分支；本地分支未删除`);
     return;
   }
@@ -62,7 +65,7 @@ async function deleteRemote(root: string, metadata: ProjectMetadata, branch: str
   if (!origin.ok || !origin.stdout.trim()) return;
   let repository;
   try {
-    repository = await resolvePlatformRepository(root, metadata.platform ?? 'github');
+    repository = await resolvePlatformRepository(root, metadata.platform ?? 'github', origin.stdout.trim());
   } catch (error) {
     result.warnings.push(`${label}无法解析 origin 平台，未删除远端分支 ${branch}：${(error as Error).message}`);
     return;

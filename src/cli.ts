@@ -3,18 +3,6 @@ import { parseArgs } from 'node:util';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { realpathSync } from 'node:fs';
-import { initialize, inspectProjectStatus, recoverProject } from './core.js';
-import { adoptManagedFiles, applyUpgrade, planUpgrade } from './upgrade.js';
-import { addGlobalCase } from './cases.js';
-import { applyInitBaseline } from './init-apply.js';
-import {
-  acceptFlow, attachFlowTask, checkFlow, closeFlow, confirmFlow, inspectFlow, reopenFlow, releaseFlow, resumeFlow, reviewFlow, startFlow,
-  verifyFlow,
-} from './flow.js';
-import { confirmPlan, startPlan, statusPlan } from './plans.js';
-import { doctorFlow } from './doctor.js';
-import { mergeFlow, pullRequestFlow } from './pr.js';
-
 import { fail } from './errors.js';
 
 export const CLI_VERSION = '0.5.0';
@@ -182,6 +170,7 @@ export async function runCli(rawArgs = process.argv.slice(2)): Promise<void> {
           }
           if ((values.plan === undefined) !== (values.item === undefined)) usage('start 的 --plan 和 --item 必须同时提供。');
           if (values.item && values.item.length !== 1) usage('start 的 --item 只能提供一个条目。');
+          const { startFlow } = await import('./flow.js');
           result = await startFlow(root, second!, { title: values.title,
             ...(values.requirement === undefined ? {} : { requirement: values.requirement }),
             ...(values['requirement-file'] === undefined ? {} : { requirementFile: values['requirement-file'] }),
@@ -193,10 +182,12 @@ export async function runCli(rawArgs = process.argv.slice(2)): Promise<void> {
             ...(values.plan !== undefined && values.item ? { plan: values.plan, item: values.item[0]! } : {}) });
         } else if (command === 'resume') {
           if (positionals.length > 2) usage('resume 最多接受一个任务标识。');
+          const { inspectFlow, resumeFlow } = await import('./flow.js');
           if (second) result = { ...await resumeFlow(root, second), check: await inspectFlow(root, second) };
           else result = await resumeFlow(root);
         } else if (command === 'confirm') {
           if (positionals.length !== 3) usage('confirm 需要任务标识和确认节点：requirements、design 或 acceptance。');
+          const { confirmFlow } = await import('./flow.js');
           result = await confirmFlow(root, second!, third!, {
             ...(values.quote === undefined ? {} : { quote: values.quote }),
             ...(values.by === undefined ? {} : { by: values.by }),
@@ -205,6 +196,7 @@ export async function runCli(rawArgs = process.argv.slice(2)): Promise<void> {
           });
         } else if (command === 'verify') {
           if (positionals.length !== 2) usage('verify 需要一个任务标识。');
+          const { verifyFlow } = await import('./flow-verify.js');
           if (values['clear-premature']) {
             if (values.test || values.case || values.criterion?.length || values.reported || values['expect-fail']
               || values.command !== undefined || values.result !== undefined || values.reason !== undefined) {
@@ -234,9 +226,11 @@ export async function runCli(rawArgs = process.argv.slice(2)): Promise<void> {
           }
         } else if (command === 'check') {
           if (positionals.length !== 2) usage('check 需要一个任务标识。');
+          const { checkFlow } = await import('./flow-check.js');
           const checked = await checkFlow(root, second!, { allowReported: values['allow-reported'] === true }); result = checked; ready = checked.ready;
         } else if (command === 'accept') {
           if (positionals.length !== 2) usage('accept 需要一个任务标识。');
+          const { acceptFlow } = await import('./flow.js');
           result = await acceptFlow(root, second!, {
             ...(values.quote === undefined ? {} : { quote: values.quote }),
             ...(values.by === undefined ? {} : { by: values.by }),
@@ -245,6 +239,7 @@ export async function runCli(rawArgs = process.argv.slice(2)): Promise<void> {
           });
         } else if (command === 'review') {
           if (positionals.length !== 2) usage('review 需要一个任务标识。');
+          const { reviewFlow } = await import('./flow.js');
           result = await reviewFlow(root, second!, {
             ...(values.by === undefined ? {} : { by: values.by }),
             ...(values.finding === undefined ? {} : { findings: values.finding }),
@@ -254,23 +249,28 @@ export async function runCli(rawArgs = process.argv.slice(2)): Promise<void> {
           ready = (result as { ready?: boolean }).ready !== false;
         } else if (command === 'release') {
           if (positionals.length !== 2) usage('release 需要一个任务标识。');
+          const { releaseFlow } = await import('./flow.js');
           result = await releaseFlow(root, second!);
           ready = (result as { ready?: boolean }).ready !== false;
         } else if (command === 'merge') {
           if (positionals.length !== 2) usage('merge 需要一个任务标识。');
+          const { mergeFlow } = await import('./pr.js');
           result = await mergeFlow(root, second!, { keepBranch: values['keep-branch'] === true });
         } else if (command === 'close') {
           if (positionals.length !== 2) usage('close 需要一个任务标识。');
           if (!values.reason) usage('close 需要 --reason "<关闭原因>"；未验收终止请同时使用 --abandon。');
+          const { closeFlow } = await import('./flow.js');
           result = await closeFlow(root, second!, values.reason, values.abandon === true,
             { keepBranch: values['keep-branch'] === true });
         } else {
           if (positionals.length !== 2) usage('reopen 需要一个任务标识。');
           if (!values.reason) usage('reopen 需要 --reason "<重开原因>"。');
+          const { reopenFlow } = await import('./flow.js');
           result = await reopenFlow(root, second!, values.reason);
         }
       } else if (doctorCommand) {
         if (positionals.length > 2 || (second && values.path)) usage('doctor 最多接受一个工程路径。');
+        const { doctorFlow } = await import('./doctor.js');
         const report = await doctorFlow(values.path ?? second ?? process.cwd());
         result = report; ready = report.ready;
       } else if (planCommand) {
@@ -278,9 +278,11 @@ export async function runCli(rawArgs = process.argv.slice(2)): Promise<void> {
         if (second === 'start') {
           if (positionals.length !== 3) usage('plan start 需要一个规划标识。');
           if (!values.title || !values.goal || !values.spec?.length || !values.item?.length) usage('plan start 需要 --title、--goal、--spec 和至少一个 --item。');
+          const { startPlan } = await import('./plans.js');
           result = await startPlan(root, third!, { title: values.title, goal: values.goal, requirements: values.spec, items: values.item });
         } else if (second === 'confirm') {
           if (positionals.length !== 3) usage('plan confirm 需要一个规划标识。');
+          const { confirmPlan } = await import('./plans.js');
           result = await confirmPlan(root, third!, {
             ...(values.quote === undefined ? {} : { quote: values.quote }),
             ...(values.by === undefined ? {} : { by: values.by }),
@@ -288,12 +290,14 @@ export async function runCli(rawArgs = process.argv.slice(2)): Promise<void> {
           });
         } else if (second === 'status') {
           if (positionals.length !== 3) usage('plan status 需要一个规划标识。');
+          const { statusPlan } = await import('./plans.js');
           result = await statusPlan(root, third!);
         } else if (second === 'attach') {
           if (positionals.length !== 3 || !values.plan || !values.item?.length) {
             usage('plan attach 需要任务标识、--plan <规划标识> 和 --item <条目>。');
           }
           if (values.item.length !== 1) usage('plan attach 的 --item 只能提供一个条目。');
+          const { attachFlowTask } = await import('./flow.js');
           result = await attachFlowTask(root, third!, values.plan, values.item[0]!);
         } else usage('plan 支持 start、confirm、status 或 attach。');
       } else if (caseCommand) {
@@ -305,6 +309,7 @@ export async function runCli(rawArgs = process.argv.slice(2)): Promise<void> {
         if (!values.scenario && values.module.length !== 1) usage('模块用例只能指定一个 --module；场景可重复 --module 声明经过模块。');
         if (values.scenario && values.kind) usage('--scenario 与 --kind 不能同时使用。');
         const root = resolve(values.path ?? process.cwd());
+        const { addGlobalCase } = await import('./cases.js');
         result = await addGlobalCase(root, {
           task: third!, title: values.title,
           requirements: values.spec ?? [], criteria: values.criterion ?? [], modules: values.module,
@@ -319,6 +324,7 @@ export async function runCli(rawArgs = process.argv.slice(2)): Promise<void> {
       } else if (prCommand) {
         if (positionals.length !== 2) usage('pr 需要一个任务标识。');
         if (values.module && values.module.length > 1) usage('pr 的 --module 只能提供一个显式模块名。');
+        const { pullRequestFlow } = await import('./pr.js');
         const created = await pullRequestFlow(resolve(values.path ?? process.cwd()), second!,
           { ...(values.slug === undefined ? {} : { slug: values.slug }),
             ...(values.summary === undefined ? {} : { summary: values.summary }),
@@ -329,6 +335,7 @@ export async function runCli(rawArgs = process.argv.slice(2)): Promise<void> {
       } else if (command === 'init' || command === 'status' || command === 'recover') {
         if (positionals.length > 2) usage('位置参数过多。');
         const root = second ?? process.cwd();
+        const { initialize, inspectProjectStatus, recoverProject } = await import('./core.js');
         if (command === 'init') {
           const mode = values.mode ?? 'project';
           if (mode !== 'project' && mode !== 'workspace') usage('--mode 必须为 project 或 workspace。');
@@ -344,7 +351,7 @@ export async function runCli(rawArgs = process.argv.slice(2)): Promise<void> {
             });
           }
           const applied = values['init-apply'] === true
-            ? await applyInitBaseline(root, initialized.initBaseline!)
+            ? await (await import('./init-apply.js')).applyInitBaseline(root, initialized.initBaseline!)
             : null;
           ready = initialized.ready;
           result = applied ? { ...initialized, apply: applied } : initialized;
@@ -357,6 +364,7 @@ export async function runCli(rawArgs = process.argv.slice(2)): Promise<void> {
         if (positionals.length > 2 || modes !== 1) usage('upgrade 需要 --plan、--apply <plan-id> 或 --adopt <受管文件>，三者只能选一个。');
         if (values.plan && values.plan !== 'preview') usage('--plan 只需作为预览开关使用，不接收值。');
         const root = second ?? process.cwd();
+        const { adoptManagedFiles, applyUpgrade, planUpgrade } = await import('./upgrade.js');
         if (values.adopt?.length) {
           result = await adoptManagedFiles(root, values.adopt);
         } else if (values.apply) {

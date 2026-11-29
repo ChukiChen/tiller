@@ -5,7 +5,7 @@ import { spawnSync } from 'node:child_process';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { parseCaseMarkdown, readCaseLibrary } from '../dist/cases.js';
-import { cli, completeDesign, confirmTask, failure, fixture, put, success, read, commitFixtures } from './helpers.mjs';
+import { cli, completeDesign, confirmTask, failure, fixture, initializedFixture, put, success, read, commitFixtures } from './helpers.mjs';
 
 const repository = fileURLToPath(new URL('../', import.meta.url));
 const taskId = '20261022-fixture';
@@ -20,8 +20,7 @@ function git(root, ...args) {
 }
 
 async function project(t) {
-  const root = fixture(t);
-  success(cli(root, 'init'));
+  const root = initializedFixture(t);
   put(root, '.tiller/specs/modules/workflow/requirements.md',
     '# Workflow\n\n## Case design\n\nCases describe tests before implementation.\n\n## 验收条件\n\n- AC-1: Case design can be registered before tests.\n');
   put(root, '.tiller/specs/modules/workflow/design.md',
@@ -31,9 +30,6 @@ async function project(t) {
 }
 
 function baseline(root) {
-  git(root, 'init', '--quiet');
-  git(root, 'config', 'user.name', 'Tiller Test');
-  git(root, 'config', 'user.email', 'tiller@example.invalid');
   git(root, 'add', '.');
   git(root, 'commit', '--quiet', '-m', 'chore(workflow): 建立测试基线');
 }
@@ -332,7 +328,7 @@ ${sourceTest('staged coverage without a case id', 'undefined')}
 test('CASE-103 CASE-156 repository history and docs use the new case model', async () => {
   const library = await readCaseLibrary(repository);
   assert.deepEqual(library.issues, []);
-  assert.equal(library.cases.length, 349);
+  assert.equal(library.cases.length, 352);
   assert.ok(library.cases.every(item => item.preconditions.length && item.steps.length && item.inputs.length && item.expected));
   assert.ok(library.cases.every(item => item.tests.length > 0), 'every case should be referenced by a test');
   assert.ok(library.cases.every(item => item.tests.every(reference => reference.name?.includes(item.id))));

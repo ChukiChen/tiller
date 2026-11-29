@@ -1,17 +1,20 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { cleanupTaskBranches } from '../dist/branch-cleanup.js';
 import { addGlobalCase, readCaseLibrary } from '../dist/cases.js';
 import { acceptFlow, checkFlow, confirmFlow, startFlow, verifyFlow } from '../dist/flow.js';
 import { sha } from '../dist/flow-doc.js';
 import { changedCasesSinceBase, fileDigest, treeDigest, treeDigestAtCommit } from '../dist/flow-git.js';
 import { readGitIdentity, setGitCommandObserver } from '../dist/git.js';
 import { assertGitIdentity } from '../dist/init-baseline.js';
+import { draftPullRequest } from '../dist/pr.js';
 import { resolveProjectRoot } from '../dist/project-root.js';
+import { cli, cliPath, fixture, initializedFixture, runCliPersistent, spawnCaptured } from './helpers.mjs';
 
 const repository = fileURLToPath(new URL('../', import.meta.url));
 
@@ -379,6 +382,112 @@ test('CASE-372 纯串行热路径优化在无并发改动下保持稳定提速�
   assert.equal(lifecycle.maxConcurrent, 1, 'entire lifecycle must execute git strictly serially');
   assert.ok(lifecycle.calls.length <= 26, `expected <= 26 git calls across full lifecycle, got ${lifecycle.calls.length}`);
 
-  const pkg = JSON.parse(execFileSync(process.execPath, ['-e', `console.log(require('node:fs').readFileSync(${JSON.stringify(path.join(repository, 'package.json'))}, 'utf8'))`], { encoding: 'utf8' }));
+  const pkg = JSON.parse(readFileSync(path.join(repository, 'package.json'), 'utf8'));
   assert.equal(pkg.version, '0.5.0');
+});
+
+test('CASE-373 pr 与 branch-cleanup 消除重复串行 git 且 cli.ts 按子命令懒加载', async t => {
+  const root = makeTempDir(t, 'tiller-pr-opt-');
+  seedProject(root);
+  const id = '20261129-pr-opt';
+  const started = await startFlow(root, id, {
+    title: 'PR hotpath optimization',
+    requirement: 'Keep PR draft and branch cleanup lean and serial.',
+    criteria: ['AC-1=pr lean'],
+    size: 'small',
+    targets: ['src', 'test', '.tiller/cases'],
+    skipInitGate: true,
+  });
+  const wt = path.join(root, started.worktreeRoot);
+  await confirmFlow(wt, id, 'requirements', { by: 'Tiller Test' });
+  const added = await addGlobalCase(wt, {
+    task: id,
+    module: 'workflow',
+    kind: 'behavior',
+    title: 'PR draft lean git calls',
+    requirements: ['.tiller/specs/modules/workflow/requirements.md'],
+    criteria: ['AC-1'],
+    preconditions: ['Accepted task exists.'],
+    steps: ['Draft PR and clean branch.'],
+    inputs: ['Clean worktree.'],
+    expected: 'Minimal serial git calls.',
+  });
+  putFile(wt, 'test/pr-lean.test.mjs', `import test from 'node:test';\nimport assert from 'node:assert/strict';\ntest('${added.id} pr lean', () => assert.equal(1, 1));\n`);
+  git(wt, 'add', '.');
+  git(wt, 'commit', '--quiet', '-m', 'test(workflow): 添加精简 PR 测试');
+  await verifyFlow(wt, id, { criteria: ['AC-1'], case: added.id });
+  await acceptFlow(wt, id, { by: 'Tiller Test' });
+
+  const prObs = await observeGit(() => draftPullRequest(wt, id));
+  assert.equal(prObs.maxConcurrent, 1);
+  assert.match(prObs.result.title, /\[20261129-pr-opt\]/u);
+  assert.equal(prObs.calls.filter(args => args.includes('--is-inside-work-tree')).length, 0,
+    'draftPullRequest should not run separate rev-parse --is-inside-work-tree');
+
+  // Create a stray branch and verify cleanupTaskBranches uses branch --list and single remote check
+  git(root, 'branch', 'feat/20261129-stray-branch');
+  const metadata = JSON.parse(readFileSync(path.join(root, '.tiller/project.json'), 'utf8'));
+  const cleanObs = await observeGit(() => cleanupTaskBranches(root, metadata, 'feat/20261129-stray-branch'));
+  assert.equal(cleanObs.maxConcurrent, 1);
+  assert.deepEqual(cleanObs.result.localDeleted, ['工程根:feat/20261129-stray-branch']);
+  assert.equal(cleanObs.calls.filter(args => args[0] === 'show-ref').length, 0, 'deleteLocal should use branch --list');
+  assert.ok(cleanObs.calls.filter(args => args[0] === 'remote' && args[1] === 'get-url').length <= 1);
+
+  // Verify cli.ts uses dynamic lazy imports rather than top-level domain imports
+  const cliSource = readFileSync(path.join(repository, 'src/cli.ts'), 'utf8');
+  assert.doesNotMatch(cliSource, /^import\s+.*from\s+'\.\/(?:core|flow|pr|doctor|plans|cases|upgrade|init-apply)\.js';/mu);
+  assert.match(cliSource, /await import\('\.\/flow-check\.js'\)/u);
+  const cold = spawnCaptured(process.execPath, [cliPath, '--version', '--json'], { cwd: root });
+  assert.equal(cold.status, 0, cold.stderr);
+  assert.deepEqual(JSON.parse(cold.stdout), { ok: true, version: '0.5.0' });
+});
+
+test('CASE-374 测试辅助层通过常驻单子进程 CLI 桥与夹具模板复用加速且保持隔离', t => {
+  // 1. Lazy git-origin-server check in a fresh process importing test/helpers.mjs
+  const lazyOut = execFileSync(process.execPath, [
+    '--input-type=module',
+    '-e',
+    `import { hasStartedTestGitOrigin } from ${JSON.stringify(new URL('./helpers.mjs', import.meta.url).href)}; console.log(JSON.stringify({ started: hasStartedTestGitOrigin() }));`,
+  ], { cwd: repository, encoding: 'utf8', windowsHide: true });
+  assert.deepEqual(JSON.parse(lazyOut.trim()), { started: false }, 'importing helpers.mjs must not eagerly start git-origin-server');
+
+  // 2. Fixture & initializedFixture isolation and zero cross-dir local state
+  const a = fixture(t);
+  const b = fixture(t);
+  putFile(a, 'only-in-a.txt', 'a\n');
+  assert.equal(existsSync(path.join(b, 'only-in-a.txt')), false, 'fixture copies must stay isolated');
+
+  const initA = initializedFixture(t);
+  const initB = initializedFixture(t);
+  assert.equal(existsSync(path.join(initA, '.tiller/project.json')), true);
+  assert.equal(existsSync(path.join(initA, '.tiller/local')), false, 'initializedFixture must not carry local worktree paths');
+  const metaA = JSON.parse(readFileSync(path.join(initA, '.tiller/project.json'), 'utf8'));
+  assert.equal(metaA.initBaseline, undefined, 'initializedFixture must strip pending initBaseline');
+  putFile(initA, 'only-in-init-a.txt', 'x\n');
+  assert.equal(existsSync(path.join(initB, 'only-in-init-a.txt')), false, 'initializedFixture copies must stay isolated');
+
+  // 3. Persistent CLI bridge matches real subprocess output & exit codes
+  const persistentOk = runCliPersistent(initA, ['--version', '--json'], { ...process.env });
+  const subprocessOk = spawnCaptured(process.execPath, [cliPath, '--version', '--json'], { cwd: initA });
+  assert.equal(persistentOk.status, subprocessOk.status);
+  assert.equal(persistentOk.stdout, subprocessOk.stdout);
+
+  const persistentBad = cli(initA, 'unknown-subcommand-xyz');
+  assert.equal(persistentBad.status, 2);
+  assert.equal(persistentBad.data.ok, false);
+  assert.equal(persistentBad.data.error.code, 'INVALID_ARGUMENT');
+});
+
+test('CASE-375 全阶段纯串行热路径与测试层优化在默认并发度下无回归通过', async () => {
+  const runnerSource = readFileSync(path.join(repository, 'scripts/test-suites.mjs'), 'utf8');
+  assert.match(runnerSource, /concurrency = 2/u, 'default test suite concurrency must remain 2');
+  const pkg = JSON.parse(readFileSync(path.join(repository, 'package.json'), 'utf8'));
+  assert.equal(pkg.version, '0.5.0');
+  const library = await readCaseLibrary(repository);
+  assert.deepEqual(library.issues, []);
+  for (const id of ['CASE-368', 'CASE-369', 'CASE-370', 'CASE-371', 'CASE-372', 'CASE-373', 'CASE-374', 'CASE-375']) {
+    const entry = library.cases.find(item => item.id === id);
+    assert.ok(entry, `${id} must exist in global case library`);
+    assert.ok(entry.tests.length > 0, `${id} must be covered by a named test`);
+  }
 });

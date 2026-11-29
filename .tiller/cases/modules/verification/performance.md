@@ -470,3 +470,75 @@ acceptFlow 仅执行一次完整自检，checkFlow 与 releaseChecklist 复用�
 ### 预期结果
 
 全链路通过且各命令 Git 调用次数处于严格串行最小预算内
+
+## CASE-373 pr 与 branch-cleanup 消除重复串行 git 且 cli.ts 按子命令懒加载
+
+- 类型：performance
+- 优先级：medium
+- 模块：verification
+- 关联 AC：AC-6
+- 需求：`.tiller/specs/modules/verification/git-hotpath-perf.md`
+
+### 前置条件
+
+- 存在已验收任务及本地任务分支与构建后的 dist/cli.js
+
+### 步骤
+
+1. 1. 观测 draftPullRequest 与 cleanupTaskBranches 的串行 git 调用数及结果。2. 核对 cli.ts 顶部按子命令动态导入且冷启动与行为正常。
+
+### 输入
+
+- 已验收任务工作树、带残留分支的工程及 --version/--help CLI 参数
+
+### 预期结果
+
+pr 与 branch-cleanup 严格串行且调用次数精简，cli.ts 懒加载生效且输出与语义不变
+
+## CASE-374 测试辅助层通过常驻单子进程 CLI 桥与夹具模板复用加速且保持隔离
+
+- 类型：performance
+- 优先级：medium
+- 模块：verification
+- 关联 AC：AC-7
+- 需求：`.tiller/specs/modules/verification/git-hotpath-perf.md`
+
+### 前置条件
+
+- 存在测试辅助层 helpers.mjs 与常驻 CLI 执行器
+
+### 步骤
+
+1. 1. 验证 fixture 与 initializedFixture 模板隔离与零跨目录绝对路径污染。2. 验证常驻 CLI 桥保持同步接口、退出码、cwd 与 env 隔离且懒启动 git-origin。
+
+### 输入
+
+- 多个独立临时夹具与成功/失败 CLI 命令
+
+### 预期结果
+
+模板修改互不污染、常驻 CLI 桥输出与真实子进程完全一致且未触及默认并发度
+
+## CASE-375 全阶段纯串行热路径与测试层优化在默认并发度下无回归通过
+
+- 类型：performance
+- 优先级：medium
+- 模块：verification
+- 关联 AC：AC-8
+- 需求：`.tiller/specs/modules/verification/git-hotpath-perf.md`
+
+### 前置条件
+
+- 核心源码与测试层优化均已完成并构建
+
+### 步骤
+
+1. 1. 校验版本常量、并发配置未膨胀及全套新增与回归用例覆盖完整。
+
+### 输入
+
+- 完整构建产物、suites.json 与全局用例库
+
+### 预期结果
+
+AC-1 至 AC-8 用例全部通过且默认 concurrency=2 策略保持不变

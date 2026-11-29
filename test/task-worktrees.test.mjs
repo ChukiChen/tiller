@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, syml
 import { join, sep } from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
 import test from 'node:test';
-import { cli, cliPath, confirmTask, failure, fixture, put, spawnCaptured, success, taskRecordRoot} from './helpers.mjs';
+import { cli, cliPath, confirmTask, failure, fixture, initializedFixture, put, spawnCaptured, success, taskRecordRoot} from './helpers.mjs';
 import { startPlatformMock } from './platform-api-mock.mjs';
 
 function git(root, ...args) {
@@ -32,9 +32,8 @@ function initializeGit(root) {
 }
 
 function project(t) {
-  const root = fixture(t);
-  success(cli(root, 'init'));
-  initializeGit(root);
+  const root = initializedFixture(t);
+  commit(root, 'baseline');
   return root;
 }
 

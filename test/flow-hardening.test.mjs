@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { cli, completeDesign, completeRequirement, confirmTask, failure, fixture, put, success, read, commitFixtures, taskRecordRoot } from './helpers.mjs';
+import { cli, completeDesign, completeRequirement, confirmTask, failure, fixture, initializedFixture, put, success, read, commitFixtures, taskRecordRoot } from './helpers.mjs';
 
 const repository = fileURLToPath(new URL('../', import.meta.url));
 
@@ -47,16 +47,12 @@ function baseline(root, module = 'workflow') {
 
 测试通过，基线行为保持在回归范围内。
 `);
-  git(root, 'init', '--quiet');
-  git(root, 'config', 'user.name', 'Tiller Test');
-  git(root, 'config', 'user.email', 'tiller@example.invalid');
   git(root, 'add', '.');
   git(root, 'commit', '--quiet', '-m', 'baseline');
 }
 
 test('CASE-174 start warns on a missing task date prefix without rewriting it', async t => {
-  const root = fixture(t);
-  success(cli(root, 'init'));
+  const root = initializedFixture(t);
   const started = success(cli(root, 'start', 'legacy-task', '--title', 'Legacy id', '--requirement', 'Keep the supplied id.',
     '--criterion', 'AC-1=Legacy id remains readable', '--size', 'small', '--target', 'src'));
   assert.match(started.warnings.join('\n'), /YYYYMMDD-/u);
@@ -75,8 +71,7 @@ test('CASE-174 start warns on a missing task date prefix without rewriting it', 
 });
 
 test('CASE-175 CASE-307 standard verify before design is rejected; clear-premature restores hygiene', async t => {
-  const root = fixture(t);
-  success(cli(root, 'init'));
+  const root = initializedFixture(t);
   baseline(root);
   const id = '20261023-process-order';
   success(cli(root, 'start', id, '--title', 'Process order', '--requirement', 'Keep verification ordered after design.',
@@ -123,8 +118,7 @@ test('CASE-175 CASE-307 standard verify before design is rejected; clear-prematu
 });
 
 test('CASE-175 confirmations expose uncommitted business changes but ignore tiller metadata', async t => {
-  const root = fixture(t);
-  success(cli(root, 'init'));
+  const root = initializedFixture(t);
   baseline(root);
   const id = '20261023-confirm-dirty';
   success(cli(root, 'start', id, '--title', 'Confirmation hygiene', '--requirement', 'Report uncommitted business changes after confirmation.',
@@ -234,8 +228,7 @@ test('CASE-178 hardening regression names and version stay linked at 0.5.0', () 
 });
 
 test('CASE-179 standard design fields that are blank or placeholders get located warnings', async t => {
-  const root = fixture(t);
-  success(cli(root, 'init'));
+  const root = initializedFixture(t);
   baseline(root);
   const id = '20261023-thin-design';
   success(cli(root, 'start', id, '--title', 'Thin design', '--requirement', 'Warn before accepting thin design content.',
@@ -261,8 +254,7 @@ test('CASE-179 standard design fields that are blank or placeholders get located
 });
 
 test('CASE-180 empty decisions and touched module design are located in check warnings', async t => {
-  const root = fixture(t);
-  success(cli(root, 'init'));
+  const root = initializedFixture(t);
   baseline(root);
   const id = '20261023-thin-specs';
   success(cli(root, 'start', id, '--title', 'Thin specs', '--requirement', 'Warn before accepting empty specs.',
@@ -280,8 +272,7 @@ test('CASE-180 empty decisions and touched module design are located in check wa
 });
 
 test('CASE-182 check and resume explicitly report an expired verification', async t => {
-  const root = fixture(t);
-  success(cli(root, 'init'));
+  const root = initializedFixture(t);
   baseline(root);
   const id = '20261023-expired-verification';
   success(cli(root, 'start', id, '--title', 'Expired verification', '--requirement', 'Keep expiry wording visible.',
@@ -299,8 +290,7 @@ test('CASE-182 check and resume explicitly report an expired verification', asyn
 });
 
 test('CASE-183 check explains a branch name missing the task id', async t => {
-  const root = fixture(t);
-  success(cli(root, 'init'));
+  const root = initializedFixture(t);
   baseline(root);
   const id = '20261023-branch-name';
   success(cli(root, 'start', id, '--title', 'Branch name', '--requirement', 'Keep branch names traceable.',
@@ -314,8 +304,7 @@ test('CASE-183 check explains a branch name missing the task id', async t => {
 });
 
 test('CASE-260 check warns about delivery paths inside the business scope do list', async t => {
-  const root = fixture(t);
-  success(cli(root, 'init'));
+  const root = initializedFixture(t);
   baseline(root);
   const id = '20261026-scope-delivery-path';
   success(cli(root, 'start', id, '--title', 'Scope path warning', '--requirement', 'Keep scope constraints separate.',
@@ -337,8 +326,7 @@ test('CASE-260 check warns about delivery paths inside the business scope do lis
 });
 
 test('CASE-312 check does not report conventional global or workflow commit scopes as missing modules', async t => {
-  const root = fixture(t);
-  success(cli(root, 'init'));
+  const root = initializedFixture(t);
   baseline(root, 'core');
   const id = '20261027-commit-scope';
   success(cli(root, 'start', id, '--title', '提交 scope 识别', '--requirement', '区分约定 scope 与真实缺失模块。',
@@ -357,8 +345,7 @@ test('CASE-312 check does not report conventional global or workflow commit scop
 });
 
 test('CASE-276 check blocks specs changes on the default branch', async t => {
-  const root = fixture(t);
-  success(cli(root, 'init'));
+  const root = initializedFixture(t);
   baseline(root);
   if (git(root, 'branch', '--show-current').trim() === 'master') git(root, 'branch', '-m', 'main');
   const id = '20261026-specs-default-branch';
@@ -390,8 +377,7 @@ test('CASE-276 check blocks specs changes on the default branch', async t => {
 });
 
 test('CASE-277 check allows specs changes on a task branch', async t => {
-  const root = fixture(t);
-  success(cli(root, 'init'));
+  const root = initializedFixture(t);
   baseline(root);
   if (git(root, 'branch', '--show-current').trim() === 'master') git(root, 'branch', '-m', 'main');
   const id = '20261026-specs-task-branch';

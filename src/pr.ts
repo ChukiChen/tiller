@@ -1,10 +1,11 @@
-import { readdir } from 'node:fs/promises';
+import { access, readdir } from 'node:fs/promises';
 import path from 'node:path';
 import { branchDescriptionForTask, currentBranch, normalizeBranchSlug, suggestedBranchNameFor } from './branch-conventions.js';
 import { commitSubjectIssue, commitTypeForTaskType, taskCommits, type CommitType, type TaskCommit } from './commit-conventions.js';
 import { readProjectMetadata } from './core.js';
 import { fail } from './errors.js';
-import { closeFlow, inspectFlow, readTask, taskStage } from './flow.js';
+import { closeFlow, readTask } from './flow.js';
+import { evaluateFlow, taskStageForTask } from './flow-check.js';
 import type { FlowTask } from './flow.js';
 import { runGit } from './git.js';
 import { isInitBaselineId, markInitBaselineMerged } from './init-baseline.js';
@@ -69,7 +70,7 @@ async function mergeTarget(taskRoot: string, id: string): Promise<{ branch: stri
     return { branch: baseline.branch, init: true };
   }
   const task = await readTask(taskRoot, id);
-  const stage = await taskStage(taskRoot, id);
+  const stage = await taskStageForTask(taskRoot, id, task);
   if (stage.stage !== '已验收') {
     fail('MERGE_NOT_ACCEPTED', `任务当前阶段为${stage.stage}；先完成验收并提交任务记录，再运行 tiller merge ${id}。`);
   }
@@ -155,22 +156,51 @@ function taskRecordPath(relative: string, task: FlowTask): boolean {
   return ['.tiller/cases', '.tiller/specs'].some(shared => relative === shared || relative.startsWith(`${shared}/`));
 }
 
-async function uncommittedTaskRecords(root: string, task: FlowTask): Promise<{ paths: string[]; warning?: string }> {
+async function pathExists(target: string): Promise<boolean> {
+  try { await access(target); return true; }
+  catch { return false; }
+}
+
+async function uncommittedTaskRecords(
+  root: string,
+  task: FlowTask,
+  onlyTaskDir = false,
+): Promise<{ paths: string[]; warning?: string }> {
   if (task.meta.base === 'no-git') return { paths: [] };
-  const repository = await runGit(root, ['rev-parse', '--is-inside-work-tree']);
-  if (!repository.ok || repository.stdout.trim() !== 'true') {
+  const taskDir = `.tiller/task/${task.meta.id}`;
+  if (onlyTaskDir && !(await pathExists(path.join(root, taskDir)))) {
+    return { paths: [] };
+  }
+  const recordPaths = onlyTaskDir ? [taskDir] : [taskDir, '.tiller/cases', '.tiller/specs'];
+  const status = await runGit(root, ['--no-optional-locks', 'status', '--porcelain=v1', '-z', '-uall', '--', ...recordPaths]);
+  if (!status.ok) {
     return { paths: [], warning: '无法读取任务记录的未提交改动，已跳过 pr 任务记录门禁。' };
   }
-  const recordPaths = [`.tiller/task/${task.meta.id}`, '.tiller/cases', '.tiller/specs'];
-  const tracked = await runGit(root, ['diff', '--name-only', '-z', 'HEAD', '--', ...recordPaths]);
-  const untracked = await runGit(root, ['ls-files', '-z', '--others', '--exclude-standard', '--', ...recordPaths]);
-  if (!tracked.ok || !untracked.ok) {
-    return { paths: [], warning: '无法读取任务记录的未提交改动，已跳过 pr 任务记录门禁。' };
+  const paths = new Set<string>();
+  const worktreeOnlyModified: string[] = [];
+  const tokens = status.stdout.split('\0');
+  for (let index = 0; index < tokens.length; index += 1) {
+    const record = tokens[index];
+    if (!record || record.length < 4) continue;
+    const x = record[0]!;
+    const y = record[1]!;
+    const relative = record.slice(3);
+    if (x === 'R' || x === 'C') index += 1;
+    if (!relative || !taskRecordPath(relative, task)) continue;
+    if (x === ' ' && y === 'M') worktreeOnlyModified.push(relative);
+    else paths.add(relative);
   }
-  const paths = [...new Set([...tracked.stdout.split('\0'), ...untracked.stdout.split('\0')].filter(Boolean))]
-    .filter(relative => taskRecordPath(relative, task))
-    .sort();
-  return { paths };
+  if (worktreeOnlyModified.length) {
+    // Verify against HEAD to ignore CRLF-only stat dirtiness under core.autocrlf=true.
+    const verified = await runGit(root, ['diff', '--name-only', '-z', 'HEAD', '--', ...worktreeOnlyModified]);
+    if (!verified.ok) {
+      return { paths: [], warning: '无法读取任务记录的未提交改动，已跳过 pr 任务记录门禁。' };
+    }
+    for (const relative of verified.stdout.split('\0').filter(Boolean)) {
+      if (taskRecordPath(relative, task)) paths.add(relative);
+    }
+  }
+  return { paths: [...paths].sort() };
 }
 
 function dirtyTaskRecordsMessage(locations: Array<{ label: string; paths: string[] }>): string {
@@ -233,19 +263,19 @@ function bodyMarkdown(task: FlowTask, commits: TaskCommit[], covered: Map<string
   return TASK_HEADINGS.flatMap(heading => [`## ${heading}`, '', ...sections.get(heading)!, '']).join('\n').trimEnd();
 }
 
-export async function draftPullRequest(
-  rootInput: string,
+async function draftPullRequestForCheckout(
+  primary: string,
+  taskRoot: string,
   id: string,
   options: PullRequestOptions = {},
 ): Promise<PullRequestDraft & { markdown: string }> {
-  const { primary, taskRoot } = await resolveTaskCheckout(rootInput, id);
   const sourceRoot = taskRoot;
   const task = await readTask(taskRoot, id);
   const type = commitTypeForTaskType(task.meta.type);
   if (!type) throw Object.assign(new Error(`无法从任务类型 ${task.meta.type} 推导提交类型。`), { code: 'PR_TYPE_UNKNOWN' });
   // Acceptance may explicitly allow reported evidence; the PR must then show that
   // accepted evidence with its "not executed" caveat instead of dropping it.
-  const checked = await inspectFlow(taskRoot, id, { allowReported: true });
+  const checked = await evaluateFlow(taskRoot, id, task, { allowReported: true });
   if (!checked.acceptance.confirmed) {
     throw Object.assign(new Error(`任务尚未通过交付验收；先运行 tiller accept ${id}，提交任务记录后再运行 pr。`), {
       code: 'PR_NOT_ACCEPTED',
@@ -262,7 +292,7 @@ export async function draftPullRequest(
   if (path.resolve(taskRoot) !== path.resolve(primary)) {
     // Only the task record seed is a primary residual; cases/specs dirty on primary
     // are unrelated to the start-seed problem and must not block pr.
-    const primaryRecords = await uncommittedTaskRecords(primary, task);
+    const primaryRecords = await uncommittedTaskRecords(primary, task, true);
     const residual = primaryRecords.paths.filter(relative =>
       relative === `.tiller/task/${id}/task.md` || relative.startsWith(`.tiller/task/${id}/`));
     if (residual.length) {
@@ -304,13 +334,22 @@ export async function draftPullRequest(
   };
 }
 
+export async function draftPullRequest(
+  rootInput: string,
+  id: string,
+  options: PullRequestOptions = {},
+): Promise<PullRequestDraft & { markdown: string }> {
+  const { primary, taskRoot } = await resolveTaskCheckout(rootInput, id);
+  return draftPullRequestForCheckout(primary, taskRoot, id, options);
+}
+
 export async function pullRequestFlow(
   rootInput: string,
   id: string,
   options: PullRequestOptions & { draftOnly?: boolean } = {},
 ): Promise<PullRequestCreated | PullRequestPreview> {
   const { primary: root, taskRoot } = await resolveTaskCheckout(rootInput, id);
-  const draft = await draftPullRequest(rootInput, id, options);
+  const draft = await draftPullRequestForCheckout(root, taskRoot, id, options);
   if (options.draftOnly) {
     const metadata = await readProjectMetadata(taskRoot);
     return {
