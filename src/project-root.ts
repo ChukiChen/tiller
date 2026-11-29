@@ -1,11 +1,8 @@
-import { execFile } from 'node:child_process';
 import { access, realpath } from 'node:fs/promises';
 import path from 'node:path';
-import { promisify } from 'node:util';
+import { runGit } from './git.js';
 import { validateTaskId } from './task-id.js';
 import { taskWorktreePaths } from './task-worktrees.js';
-
-const execFileAsync = promisify(execFile);
 
 async function exists(target: string): Promise<boolean> {
   try {
@@ -16,16 +13,9 @@ async function exists(target: string): Promise<boolean> {
   }
 }
 
-async function git(cwd: string, args: string[]): Promise<string | null> {
-  try {
-    const result = await execFileAsync('git', args, {
-      cwd, encoding: 'utf8', maxBuffer: 4 * 1024 * 1024,
-      env: { ...process.env, LC_ALL: 'C', GIT_TERMINAL_PROMPT: '0' },
-    });
-    return result.stdout;
-  } catch {
-    return null;
-  }
+async function gitStdout(cwd: string, args: string[]): Promise<string | null> {
+  const result = await runGit(cwd, args, { maxBuffer: 4 * 1024 * 1024 });
+  return result.ok ? result.stdout : null;
 }
 
 async function projectCandidate(start: string): Promise<string | null> {
@@ -97,8 +87,8 @@ function worktreeRoots(output: string | null): string[] {
 /** Resolve a command started from a task worktree back to the main project checkout. */
 export async function resolveProjectRoot(input: string): Promise<string> {
   const candidate = await projectCandidate(input) ?? path.resolve(input);
-  const top = (await git(candidate, ['rev-parse', '--show-toplevel']))?.trim() || candidate;
-  const roots = worktreeRoots(await git(top, ['worktree', 'list', '--porcelain']));
+  const top = (await gitStdout(candidate, ['rev-parse', '--show-toplevel']))?.trim() || candidate;
+  const roots = worktreeRoots(await gitStdout(top, ['worktree', 'list', '--porcelain']));
   const verified: string[] = [];
   for (const root of roots) {
     if (await exists(path.join(root, '.tiller/project.json'))) verified.push(root);

@@ -1,15 +1,14 @@
 import { createHash } from 'node:crypto';
-import { execFile } from 'node:child_process';
 import { lstat } from 'node:fs/promises';
 import path from 'node:path';
-import { promisify } from 'node:util';
 import { readProjectMetadata } from './core.js';
 import { resolveConfirmer } from './confirmer.js';
+import { fail } from './errors.js';
 import { applyChanges, readTextIfExists, validateRelativePath, withProjectLock } from './files.js';
+import { runGit } from './git.js';
 import { taskIdWarnings, validateTaskId } from './task-id.js';
 import type { FlowStage } from './flow.js';
 
-const execFileAsync = promisify(execFile);
 const PLAN_DIRECTORY = '.tiller/plans';
 const TASK_DIRECTORY = '.tiller/task';
 const PLAN_VERSION = 1;
@@ -86,10 +85,6 @@ export interface PlanStatus {
   confirmationIssue?: string;
   items: PlanItemState[];
   uncoveredRequirements: string[];
-}
-
-function fail(code: string, message: string): never {
-  throw Object.assign(new Error(message), { code });
 }
 
 function line(value: unknown, label: string, maximum = 2000): string {
@@ -346,18 +341,16 @@ export async function confirmPlan(rootInput: string, id: string, input: PlanConf
 }
 
 async function head(root: string): Promise<string | null> {
-  try {
-    const result = await execFileAsync('git', ['rev-parse', 'HEAD'], { cwd: root, encoding: 'utf8', env: { ...process.env, LC_ALL: 'C' } });
-    return /^[a-f0-9]{40,64}$/u.test(result.stdout.trim()) ? result.stdout.trim() : null;
-  } catch { return null; }
+  const result = await runGit(root, ['rev-parse', 'HEAD']);
+  return result.ok && /^[a-f0-9]{40,64}$/u.test(result.stdout.trim()) ? result.stdout.trim() : null;
 }
 
 async function currentCommit(root: string, requested?: string): Promise<string> {
   if (requested !== undefined) {
     if (!/^(?:[a-f0-9]{7,64}|no-git)$/u.test(requested)) fail('INVALID_COMMIT', '提交必须为 7-64 位 Git OID，非 Git 工程使用 no-git。');
     if (requested !== 'no-git') {
-      try { await execFileAsync('git', ['cat-file', '-e', `${requested}^{commit}`], { cwd: root, encoding: 'utf8' }); }
-      catch { fail('INVALID_COMMIT', `提交不存在：${requested}`); }
+      const checked = await runGit(root, ['cat-file', '-e', `${requested}^{commit}`]);
+      if (!checked.ok) fail('INVALID_COMMIT', `提交不存在：${requested}`);
     }
     return requested;
   }

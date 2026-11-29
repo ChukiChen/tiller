@@ -15,6 +15,8 @@ import { confirmPlan, startPlan, statusPlan } from './plans.js';
 import { doctorFlow } from './doctor.js';
 import { mergeFlow, pullRequestFlow } from './pr.js';
 
+import { fail } from './errors.js';
+
 export const CLI_VERSION = '0.5.0';
 
 export type PrOutputFormat = 'markdown' | 'json';
@@ -76,7 +78,7 @@ const HELP = `tiller ${CLI_VERSION} — 默认工作流
 `;
 
 function usage(message: string): never {
-  throw Object.assign(new Error(message), { code: 'INVALID_ARGUMENT' });
+  fail('INVALID_ARGUMENT', message);
 }
 
 export async function runCli(rawArgs = process.argv.slice(2)): Promise<void> {

@@ -1,14 +1,12 @@
-import { execFile } from 'node:child_process';
 import { readFile, readdir } from 'node:fs/promises';
 import path from 'node:path';
-import { promisify } from 'node:util';
 import { readProjectMetadata } from './core.js';
 import { inspectFlow, readTask, taskStage } from './flow.js';
+import { runGit } from './git.js';
 import { proveInitBaselineMerged } from './init-baseline.js';
 import { resolveProjectRoot } from './project-root.js';
 import { taskBranchName } from './task-worktrees.js';
 
-const execFileAsync = promisify(execFile);
 const TASK_BRANCH = /^(?:feat|fix|docs|refactor|test|chore)\/[0-9]{8}-[a-z0-9][a-z0-9-]*$/u;
 
 type DoctorStatus = 'pass' | 'warn' | 'fail';
@@ -30,27 +28,12 @@ export interface DoctorReport {
   summary: { pass: number; warn: number; fail: number };
 }
 
-interface GitResult { ok: boolean; stdout: string; stderr: string }
-
 interface WorktreeEntry { path: string; branch: string | null }
 interface ActiveTaskRecord { id: string; root: string; branch: string; task: Awaited<ReturnType<typeof readTask>> }
 interface ActiveTaskDiscovery {
   tasks: ActiveTaskRecord[];
   unmatchedBranches: string[];
   error?: string;
-}
-
-async function git(cwd: string, args: string[]): Promise<GitResult> {
-  try {
-    const result = await execFileAsync('git', args, {
-      cwd, encoding: 'utf8', maxBuffer: 16 * 1024 * 1024,
-      env: { ...process.env, LC_ALL: 'C', GIT_TERMINAL_PROMPT: '0' },
-    });
-    return { ok: true, stdout: result.stdout, stderr: result.stderr };
-  } catch (error) {
-    const item = error as { stdout?: string; stderr?: string };
-    return { ok: false, stdout: item.stdout ?? '', stderr: item.stderr ?? (error as Error).message };
-  }
 }
 
 function lines(value: string): string[] {
@@ -92,13 +75,13 @@ async function defaultSpecsCheck(root: string, branch: string | null): Promise<D
     return { id: 'default-specs', status: 'pass', message: '当前不在默认分支，specs 变更按任务 worktree 流程检查。' };
   }
   const paths = new Set<string>();
-  const status = await git(root, ['status', '--porcelain=v1', '--untracked-files=all', '--', '.tiller/specs']);
+  const status = await runGit(root, ['status', '--porcelain=v1', '--untracked-files=all', '--', '.tiller/specs']);
   if (status.ok) {
     for (const line of lines(status.stdout)) paths.add(line.slice(3));
   }
-  const remote = await git(root, ['rev-parse', '--verify', `refs/remotes/origin/${branch}`]);
+  const remote = await runGit(root, ['rev-parse', '--verify', `refs/remotes/origin/${branch}`]);
   if (remote.ok) {
-    const ahead = await git(root, ['diff', '--name-only', `origin/${branch}...HEAD`, '--', '.tiller/specs']);
+    const ahead = await runGit(root, ['diff', '--name-only', `origin/${branch}...HEAD`, '--', '.tiller/specs']);
     if (ahead.ok) for (const item of lines(ahead.stdout)) paths.add(item);
   }
   const found = [...paths].sort();
@@ -111,9 +94,9 @@ async function defaultSpecsCheck(root: string, branch: string | null): Promise<D
 }
 
 async function branchCheck(root: string): Promise<DoctorCheck> {
-  const listed = await git(root, ['branch', '--format=%(refname:short)']);
+  const listed = await runGit(root, ['branch', '--format=%(refname:short)']);
   if (!listed.ok) return { id: 'task-branches', status: 'warn', message: '无法读取本地分支，已跳过残留任务分支检查。' };
-  const worktrees = await git(root, ['worktree', 'list', '--porcelain']);
+  const worktrees = await runGit(root, ['worktree', 'list', '--porcelain']);
   const active = worktrees.ok ? worktreeBranches(worktrees.stdout) : new Set<string>();
   const branches = lines(listed.stdout).filter(branch => TASK_BRANCH.test(branch) && !active.has(branch)).sort();
   if (!branches.length) return { id: 'task-branches', status: 'pass', message: '没有残留的任务分支。' };
@@ -134,7 +117,7 @@ async function taskDirectories(root: string): Promise<string[]> {
 }
 
 async function discoverActiveTasks(root: string): Promise<ActiveTaskDiscovery> {
-  const worktrees = await git(root, ['worktree', 'list', '--porcelain']);
+  const worktrees = await runGit(root, ['worktree', 'list', '--porcelain']);
   if (!worktrees.ok) {
     return { tasks: [], unmatchedBranches: [], error: '无法读取 worktree，已跳过进行中任务 AC 覆盖检查。' };
   }
@@ -199,7 +182,8 @@ async function modelCheck(root: string, activeTasks: ActiveTaskRecord[]): Promis
   }
   for (const record of activeTasks) {
     const file = path.join(record.root, '.tiller/task', record.id, 'task.md');
-    records.set(file, path.relative(root, file) || `.tiller/task/${record.id}/task.md`);
+    const relative = path.relative(root, file).split(path.sep).join('/');
+    records.set(file, relative || `.tiller/task/${record.id}/task.md`);
   }
   for (const [file, relative] of records) {
     try {
@@ -213,7 +197,7 @@ async function modelCheck(root: string, activeTasks: ActiveTaskRecord[]): Promis
 
 export async function doctorFlow(rootInput: string): Promise<DoctorReport> {
   const root = await resolveProjectRoot(rootInput);
-  const branchResult = await git(root, ['branch', '--show-current']);
+  const branchResult = await runGit(root, ['branch', '--show-current']);
   const branch = branchResult.ok ? branchResult.stdout.trim() || null : null;
   const checks: DoctorCheck[] = [];
   try {

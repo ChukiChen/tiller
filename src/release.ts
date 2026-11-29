@@ -1,13 +1,10 @@
-import { execFile } from 'node:child_process';
 import { lstat } from 'node:fs/promises';
 import path from 'node:path';
-import { promisify } from 'node:util';
 import { inspectProject, META } from './core.js';
 import { readTextIfExists } from './files.js';
+import { runGit } from './git.js';
 import { templatePathsForPlatform } from './project-metadata.js';
 import { planUpgrade } from './upgrade.js';
-
-const execFileAsync = promisify(execFile);
 
 export type ReleaseItemStatus = 'pass' | 'fail' | 'na';
 
@@ -31,18 +28,6 @@ export interface ReleaseChecklistInput {
   scope: string[];
 }
 
-async function git(root: string, args: string[]): Promise<{ ok: boolean; stdout: string }> {
-  try {
-    const result = await execFileAsync('git', args, {
-      cwd: root, encoding: 'utf8', maxBuffer: 16 * 1024 * 1024,
-      env: { ...process.env, LC_ALL: 'C' },
-    });
-    return { ok: true, stdout: result.stdout };
-  } catch {
-    return { ok: false, stdout: '' };
-  }
-}
-
 function inScope(relative: string, scope: string[]): boolean {
   return scope.includes('.') || scope.some(root => relative === root || relative.startsWith(`${root}/`));
 }
@@ -53,10 +38,10 @@ function ignored(relative: string, id: string): boolean {
 }
 
 async function dirtyTaskScope(root: string, input: ReleaseChecklistInput): Promise<string[] | null> {
-  const repository = await git(root, ['rev-parse', '--is-inside-work-tree']);
+  const repository = await runGit(root, ['rev-parse', '--is-inside-work-tree']);
   if (!repository.ok) return null;
-  const tracked = await git(root, ['diff', '--name-only', '-z', 'HEAD', '--']);
-  const untracked = await git(root, ['ls-files', '-z', '--others', '--exclude-standard', '--', ...input.scope]);
+  const tracked = await runGit(root, ['diff', '--name-only', '-z', 'HEAD', '--']);
+  const untracked = await runGit(root, ['ls-files', '-z', '--others', '--exclude-standard', '--', ...input.scope]);
   if (!tracked.ok || !untracked.ok) return null;
   return [...new Set([...tracked.stdout.split('\0'), ...untracked.stdout.split('\0')].filter(Boolean))]
     .filter(relative => !ignored(relative, input.id) && inScope(relative, input.scope)).sort();
@@ -77,7 +62,7 @@ export async function releaseChecklist(rootInput: string, input: ReleaseChecklis
   if (!commit || commit === 'no-git') {
     add('acceptance-commit', '验收提交可追溯', 'fail', '未记录可用 Git 验收提交。');
   } else {
-    const exists = await git(root, ['cat-file', '-e', `${commit}^{commit}`]);
+    const exists = await runGit(root, ['cat-file', '-e', `${commit}^{commit}`]);
     add('acceptance-commit', '验收提交可追溯', exists.ok ? 'pass' : 'fail',
       exists.ok ? `验收提交 ${commit} 可读取。` : `验收提交 ${commit} 不可读取。`);
   }
@@ -107,11 +92,11 @@ export async function releaseChecklist(rootInput: string, input: ReleaseChecklis
     try { if ((await lstat(path.join(root, relative))).isFile()) existingManaged.push(relative); }
     catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error; }
   }
-  const repository = await git(root, ['rev-parse', '--is-inside-work-tree']);
+  const repository = await runGit(root, ['rev-parse', '--is-inside-work-tree']);
   if (!repository.ok) {
     add('managed-entry-tracking', '受管入口已纳入 Git', 'na', '未检测到 Git 工作树；跳过受管入口跟踪检查。');
   } else {
-    const listed = existingManaged.length ? await git(root, ['ls-files', '-z', '--', ...existingManaged]) : null;
+    const listed = existingManaged.length ? await runGit(root, ['ls-files', '-z', '--', ...existingManaged]) : null;
     if (listed === null) {
       add('managed-entry-tracking', '受管入口已纳入 Git', 'pass', '没有需要检查的受管入口文件。');
     } else if (!listed.ok) {

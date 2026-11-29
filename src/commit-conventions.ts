@@ -1,7 +1,4 @@
-import { execFile } from 'node:child_process';
-import { promisify } from 'node:util';
-
-const execFileAsync = promisify(execFile);
+import { runGit } from './git.js';
 
 export const COMMIT_TYPES = ['feat', 'fix', 'docs', 'refactor', 'test', 'chore'] as const;
 export type CommitType = typeof COMMIT_TYPES[number];
@@ -43,23 +40,10 @@ export function commitSubjectIssue(subject: string, modules: string[] = []): str
   return null;
 }
 
-async function git(root: string, args: string[]): Promise<{ ok: boolean; stdout: string; stderr: string }> {
-  try {
-    const result = await execFileAsync('git', args, {
-      cwd: root, encoding: 'utf8', maxBuffer: 8 * 1024 * 1024,
-      env: { ...process.env, LC_ALL: 'C' },
-    });
-    return { ok: true, stdout: result.stdout, stderr: result.stderr };
-  } catch (error) {
-    const item = error as { stdout?: string; stderr?: string };
-    return { ok: false, stdout: item.stdout ?? '', stderr: item.stderr ?? (error as Error).message };
-  }
-}
-
 export async function taskCommits(root: string, base: string, head = 'HEAD'): Promise<{ commits: TaskCommit[]; warning?: string }> {
   if (base === 'no-git') return { commits: [] };
   const range = `${base}..${head}`;
-  const result = await git(root, ['log', '--reverse', '--no-merges', '--format=%H%x09%s', range]);
+  const result = await runGit(root, ['log', '--reverse', '--no-merges', '--format=%H%x09%s', range], { maxBuffer: 8 * 1024 * 1024 });
   if (!result.ok) return { commits: [], warning: `无法读取任务基线后的提交：${result.stderr.trim()}` };
   const commits = result.stdout.split(/\r?\n/u).filter(Boolean).flatMap(line => {
     const separator = line.indexOf('\t');

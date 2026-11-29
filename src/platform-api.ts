@@ -1,7 +1,9 @@
-import { execFile } from 'node:child_process';
-import { promisify } from 'node:util';
+import { fail } from './errors.js';
+import { runGit, runGitBytes } from './git.js';
+import { RESOURCE_VERSION } from './project-metadata.js';
 
-const execFileAsync = promisify(execFile);
+export const DEFAULT_API_TIMEOUT_MS = 30_000;
+
 const TOKEN_ENV = {
   github: ['GITHUB_TOKEN', 'GH_TOKEN'],
   gitlab: ['GITLAB_TOKEN', 'GL_TOKEN'],
@@ -85,10 +87,6 @@ interface GitCommitMetadata {
   committer: { name: string; email: string; date: string };
   parents: string[];
   message: string;
-}
-
-function fail(code: string, message: string, status?: number): never {
-  throw Object.assign(new Error(message), { code, ...(status === undefined ? {} : { status }) });
 }
 
 function platformLabel(platform: PlatformName): string {
@@ -176,17 +174,14 @@ export function parsePlatformRemote(remoteUrl: string, platform: PlatformName): 
 }
 
 async function git(root: string, args: string[], encoding: 'utf8' | 'buffer' = 'utf8'): Promise<string | Buffer> {
-  try {
-    const result = await execFileAsync('git', args, {
-      cwd: root, encoding, maxBuffer: 64 * 1024 * 1024,
-      env: { ...process.env, LC_ALL: 'C', GIT_TERMINAL_PROMPT: '0' },
-    });
-    return result.stdout as string | Buffer;
-  } catch (error) {
-    const item = error as { stderr?: string | Buffer; stdout?: string | Buffer };
-    const detail = Buffer.isBuffer(item.stderr) ? item.stderr.toString('utf8') : item.stderr ?? '';
-    fail('PLATFORM_PUSH_FAILED', `本地 git 读取失败：${detail.trim() || (error as Error).message}`);
+  if (encoding === 'buffer') {
+    const result = await runGitBytes(root, args, { maxBuffer: 64 * 1024 * 1024 });
+    if (!result.ok) fail('PLATFORM_PUSH_FAILED', `本地 git 读取失败：${result.stderr.trim() || 'git 执行失败'}`);
+    return result.stdout;
   }
+  const result = await runGit(root, args, { maxBuffer: 64 * 1024 * 1024 });
+  if (!result.ok) fail('PLATFORM_PUSH_FAILED', `本地 git 读取失败：${result.stderr.trim() || 'git 执行失败'}`);
+  return result.stdout;
 }
 
 async function gitText(root: string, args: string[]): Promise<string> {
@@ -228,26 +223,36 @@ async function api<T>(
   endpoint: string,
   body?: unknown,
   allow404 = false,
+  timeoutMs = DEFAULT_API_TIMEOUT_MS,
 ): Promise<T | null> {
   const headers: Record<string, string> = {
     Accept: repository.platform === 'github' ? 'application/vnd.github+json' : 'application/json',
-    'User-Agent': 'tiller/0.5.0',
+    'User-Agent': `tiller/${RESOURCE_VERSION}`,
   };
   if (repository.platform === 'github') headers.Authorization = `Bearer ${token.value}`;
   else headers['PRIVATE-TOKEN'] = token.value;
   if (body !== undefined) headers['Content-Type'] = 'application/json';
 
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(new Error(`timeout after ${timeoutMs}ms`)), timeoutMs);
   let response: Response;
+  let text: string;
   try {
     response = await fetchImpl(`${repository.apiBase}${endpoint}`, {
       method,
       headers,
+      signal: controller.signal,
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     });
+    text = await response.text();
   } catch (error) {
-    fail('PLATFORM_API_UNREACHABLE', `${platformLabel(repository.platform)} API 请求失败（${method} ${endpoint}）：${redact((error as Error).message, token.value)}`);
+    const detail = controller.signal.aborted
+      ? `请求超时（超过 ${timeoutMs}ms）`
+      : redact((error as Error).message, token.value);
+    fail('PLATFORM_API_UNREACHABLE', `${platformLabel(repository.platform)} API 请求失败（${method} ${endpoint}）：${detail}`);
+  } finally {
+    clearTimeout(timer);
   }
-  const text = await response.text();
   if (allow404 && response.status === 404) return null;
   if (!response.ok) {
     fail('PLATFORM_API_FAILED',
@@ -316,6 +321,7 @@ export async function findOpenIntegration(
   branch: string,
   tip: string,
   fetchImpl: FetchLike = globalThis.fetch,
+  timeoutMs = DEFAULT_API_TIMEOUT_MS,
 ): Promise<OpenIntegration | null> {
   const expectedTip = commitTip(tip);
   if (!expectedTip) fail('PLATFORM_INVALID', '开放 PR/MR 查询需要完整 head SHA。');
@@ -324,7 +330,7 @@ export async function findOpenIntegration(
     const pulls = await api<Array<{
       number?: number; html_url?: string; title?: string; base?: { ref?: string };
       head?: { ref?: string; sha?: string };
-    }>>(repository, token, fetchImpl, 'GET', endpoint);
+    }>>(repository, token, fetchImpl, 'GET', endpoint, undefined, false, timeoutMs);
     const found = pulls?.find(item => typeof item.number === 'number'
       && typeof item.html_url === 'string' && item.head?.ref === branch
       && commitTip(item.head?.sha) === expectedTip);
@@ -338,7 +344,7 @@ export async function findOpenIntegration(
   const mergeRequests = await api<Array<{
     iid?: number; web_url?: string; source_branch?: string; target_branch?: string;
     sha?: string; diff_refs?: { head_sha?: string };
-  }>>(repository, token, fetchImpl, 'GET', endpoint);
+  }>>(repository, token, fetchImpl, 'GET', endpoint, undefined, false, timeoutMs);
   const found = mergeRequests?.find(item => typeof item.iid === 'number' && typeof item.web_url === 'string'
     && item.source_branch === branch && commitTip(item.sha ?? item.diff_refs?.head_sha) === expectedTip);
   return found ? {
@@ -397,35 +403,30 @@ export async function fastForwardDefaultBranch(
   token: PlatformToken,
   branch: string,
 ): Promise<FastForwardResult> {
-  const current = await execFileAsync('git', ['branch', '--show-current'], {
-    cwd: root, encoding: 'utf8', env: { ...process.env, LC_ALL: 'C', GIT_TERMINAL_PROMPT: '0' },
-  }).then(result => result.stdout.trim()).catch(() => '');
+  const currentResult = await runGit(root, ['branch', '--show-current']);
+  const current = currentResult.ok ? currentResult.stdout.trim() : '';
   if (current !== branch) {
     fail('INIT_APPLY_PRIMARY_BRANCH', `primary 当前检出为 ${current || 'detached HEAD'}，不是默认分支 ${branch}；请先运行 git checkout ${branch} 后重试。`);
   }
-  const before = await execFileAsync('git', ['rev-parse', '--verify', 'HEAD^{commit}'], {
-    cwd: root, encoding: 'utf8', env: { ...process.env, LC_ALL: 'C', GIT_TERMINAL_PROMPT: '0' },
-  }).then(result => result.stdout.trim()).catch(() => '');
+  const beforeResult = await runGit(root, ['rev-parse', '--verify', 'HEAD^{commit}']);
+  const before = beforeResult.ok ? beforeResult.stdout.trim() : '';
   const remote = `${repository.webBase}/${repository.projectPath}.git`;
   const tracking = `refs/remotes/origin/${branch}`;
   const command = `git fetch ${remote} +refs/heads/${branch}:${tracking} && git merge --ff-only ${tracking}`;
-  try {
-    await execFileAsync('git', ['fetch', '--no-tags', remote, `+refs/heads/${branch}:${tracking}`], {
-      cwd: root, encoding: 'utf8', maxBuffer: 16 * 1024 * 1024,
-      env: tokenizedGitEnvironment(repository, token),
-    });
-    await execFileAsync('git', ['merge', '--ff-only', tracking], {
-      cwd: root, encoding: 'utf8', maxBuffer: 16 * 1024 * 1024,
-      env: { ...process.env, LC_ALL: 'C', GIT_TERMINAL_PROMPT: '0' },
-    });
-  } catch (error) {
-    const item = error as { stdout?: string; stderr?: string };
-    const detail = item.stderr?.trim() || item.stdout?.trim() || (error as Error).message;
+  const fetched = await runGit(root, ['fetch', '--no-tags', remote, `+refs/heads/${branch}:${tracking}`], {
+    env: tokenizedGitEnvironment(repository, token),
+  });
+  if (!fetched.ok) {
+    const detail = fetched.stderr.trim() || fetched.stdout.trim() || 'git fetch 失败';
     fail('INIT_APPLY_FAST_FORWARD_FAILED', `默认分支 ${branch} 快进失败：${redact(detail, token.value)}`);
   }
-  const after = await execFileAsync('git', ['rev-parse', '--verify', 'HEAD^{commit}'], {
-    cwd: root, encoding: 'utf8', env: { ...process.env, LC_ALL: 'C', GIT_TERMINAL_PROMPT: '0' },
-  }).then(result => result.stdout.trim()).catch(() => '');
+  const merged = await runGit(root, ['merge', '--ff-only', tracking]);
+  if (!merged.ok) {
+    const detail = merged.stderr.trim() || merged.stdout.trim() || 'git merge --ff-only 失败';
+    fail('INIT_APPLY_FAST_FORWARD_FAILED', `默认分支 ${branch} 快进失败：${redact(detail, token.value)}`);
+  }
+  const afterResult = await runGit(root, ['rev-parse', '--verify', 'HEAD^{commit}']);
+  const after = afterResult.ok ? afterResult.stdout.trim() : '';
   if (!commitTip(after)) fail('INIT_APPLY_FAST_FORWARD_FAILED', `默认分支 ${branch} 快进后无法读取 HEAD。`);
   return { branch, before, after, command };
 }
@@ -563,14 +564,12 @@ export async function deleteRemoteBranch(
     if (missing(error)) return { deleted: true, command, method: 'platform-api' };
     if ((error as { code?: string }).code !== 'PLATFORM_API_UNREACHABLE') throw error;
     const remote = `${repository.webBase}/${repository.projectPath}.git`;
-    try {
-      await execFileAsync('git', ['push', '--porcelain', remote, '--delete', branch], {
-        cwd: root, encoding: 'utf8', maxBuffer: 16 * 1024 * 1024, env: tokenizedGitEnvironment(repository, token),
-      });
-    } catch (pushError) {
-      const item = pushError as { stdout?: string; stderr?: string };
-      const detail = item.stderr?.trim() || item.stdout?.trim() || (pushError as Error).message;
-      if (missing(pushError) || /remote ref does not exist/iu.test(detail)) {
+    const pushed = await runGit(root, ['push', '--porcelain', remote, '--delete', branch], {
+      env: tokenizedGitEnvironment(repository, token),
+    });
+    if (!pushed.ok) {
+      const detail = pushed.stderr.trim() || pushed.stdout.trim() || 'git push --delete 失败';
+      if (/(?:does not exist|not found|不存在|reference.*missing|branch.*missing|remote ref does not exist)/iu.test(detail)) {
         return { deleted: true, command: `git push ${remote} --delete ${branch}`, method: 'tokenized-git' };
       }
       fail('PLATFORM_BRANCH_DELETE_FAILED', `tokenized HTTPS git push 删除分支失败：${redact(detail, token.value)}`);
@@ -692,13 +691,9 @@ async function tokenizedPushRef(root: string, repository: PlatformRepository, to
   environment[`GIT_CONFIG_KEY_${count}`] = 'http.extraHeader';
   environment[`GIT_CONFIG_VALUE_${count}`] = `Authorization: ${authorization}`;
   const remote = `${repository.webBase}/${repository.projectPath}.git`;
-  try {
-    await execFileAsync('git', ['push', '--porcelain', remote, ref], {
-      cwd: root, encoding: 'utf8', maxBuffer: 16 * 1024 * 1024, env: environment,
-    });
-  } catch (error) {
-    const item = error as { stdout?: string; stderr?: string };
-    const detail = item.stderr?.trim() || item.stdout?.trim() || (error as Error).message;
+  const pushed = await runGit(root, ['push', '--porcelain', remote, ref], { env: environment });
+  if (!pushed.ok) {
+    const detail = pushed.stderr.trim() || pushed.stdout.trim() || 'git push 失败';
     fail('PLATFORM_PUSH_FAILED', `tokenized HTTPS git push 失败：${redact(detail, token.value)}`);
   }
   return { method: 'tokenized-git', command: `git push ${remote} ${ref}`, warnings };

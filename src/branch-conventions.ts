@@ -1,8 +1,6 @@
-import { execFile } from 'node:child_process';
-import { promisify } from 'node:util';
 import { COMMIT_TYPES, type CommitType } from './commit-conventions.js';
+import { runGit } from './git.js';
 
-const execFileAsync = promisify(execFile);
 const BRANCH = /^(feat|fix|docs|refactor|test|chore)\/([a-z0-9](?:[a-z0-9-]*[a-z0-9])?)$/u;
 const DESCRIPTION = /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/u;
 
@@ -46,14 +44,8 @@ export function branchNameIssue(branch: string, taskId?: string): string | null 
 }
 
 export async function currentBranch(root: string): Promise<string | null> {
-  try {
-    const result = await execFileAsync('git', ['branch', '--show-current'], {
-      cwd: root, encoding: 'utf8', env: { ...process.env, LC_ALL: 'C' },
-    });
-    return result.stdout.trim() || null;
-  } catch {
-    return null;
-  }
+  const result = await runGit(root, ['branch', '--show-current']);
+  return result.ok ? result.stdout.trim() || null : null;
 }
 
 export async function branchNameWarning(root: string, taskId: string): Promise<string | null> {

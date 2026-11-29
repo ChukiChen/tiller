@@ -1,5 +1,6 @@
 import { readdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
+import { fail } from './errors.js';
 import type { ProjectMetadata, VerifyConfig } from './types.js';
 
 export interface TestReference {
@@ -105,10 +106,6 @@ interface PytestSelector {
   method?: string;
 }
 
-function coded(code: string, message: string): never {
-  throw Object.assign(new Error(message), { code });
-}
-
 function quote(value: string): string {
   return /^[A-Za-z0-9_./:=@%+-]+$/u.test(value) ? value : `'${value.replaceAll("'", "'\\''")}'`;
 }
@@ -118,9 +115,7 @@ function commandDisplay(executable: string, args: string[]): string {
 }
 
 function cmdArgument(value: string): string {
-  if (/[\0\r\n%!^]/u.test(value)) throw Object.assign(new Error('Windows 测试命令参数不能包含 NUL、换行或 cmd 元字符（% ! ^）。'), {
-    code: 'VERIFY_COMMAND_UNSUPPORTED',
-  });
+  if (/[\0\r\n%!^]/u.test(value)) fail('VERIFY_COMMAND_UNSUPPORTED', 'Windows 测试命令参数不能包含 NUL、换行或 cmd 元字符（% ! ^）。');
   const escaped = value
     .replace(/(\\*)"/gu, '$1$1\\"')
     .replace(/(\\+)$/u, '$1$1');
@@ -182,7 +177,7 @@ function normalizeTestPath(value: string): string {
   const normalized = value.trim().split('\\').join('/').replace(/^\.\//u, '');
   const parts = normalized.split('/');
   if (!normalized || normalized.startsWith('/') || parts.some(part => part === '' || part === '.' || part === '..')) {
-    coded('VERIFY_REPOSITORY_UNRESOLVED', '测试路径无效，不能定位所属仓库。');
+    fail('VERIFY_REPOSITORY_UNRESOLVED', '测试路径无效，不能定位所属仓库。');
   }
   return normalized;
 }
@@ -213,7 +208,7 @@ export function resolveVerifyTarget(metadata: ProjectMetadata, reference: TestRe
     const longest = matches[0]!.path.length;
     const best = matches.filter(repository => repository.path.length === longest);
     if (best.length !== 1) {
-      coded('VERIFY_REPOSITORY_UNRESOLVED', `测试路径同时属于多个仓库（${best.map(repository => repository.id).join('、')}），已拒绝执行。`);
+      fail('VERIFY_REPOSITORY_UNRESOLVED', `测试路径同时属于多个仓库（${best.map(repository => repository.id).join('、')}），已拒绝执行。`);
     }
     const selected = best[0]!;
     const prepare = selected.verify?.prepare ?? metadata.verify?.prepare;
@@ -234,7 +229,7 @@ export function resolveVerifyTarget(metadata: ProjectMetadata, reference: TestRe
       reference: { path: file, ...name },
     };
   }
-  coded('VERIFY_REPOSITORY_UNRESOLVED', '测试路径不属于任何已登记仓库，已拒绝执行。');
+  fail('VERIFY_REPOSITORY_UNRESOLVED', '测试路径不属于任何已登记仓库，已拒绝执行。');
 }
 
 function reportEvents(report: string): ReportEvent[] | null {
@@ -313,22 +308,22 @@ function junitSelector(reference: TestReference): JUnitSelector {
     const className = name.slice(0, hash);
     const method = name.slice(hash + 1);
     if (!JAVA_CLASS_NAME.test(className) || !JAVA_METHOD_NAME.test(method) || name.includes('#', hash + 1)) {
-      coded('VERIFY_SELECTOR_INVALID', `JUnit 测试选择器无效：${name}。请使用“类名”或“类名#方法名”。`);
+      fail('VERIFY_SELECTOR_INVALID', `JUnit 测试选择器无效：${name}。请使用“类名”或“类名#方法名”。`);
     }
     return { className, method };
   }
   if (name && name.includes('.')) {
-    if (!JAVA_CLASS_NAME.test(name)) coded('VERIFY_SELECTOR_INVALID', `JUnit 测试选择器无效：${name}。请使用“类名”或“类名#方法名”。`);
+    if (!JAVA_CLASS_NAME.test(name)) fail('VERIFY_SELECTOR_INVALID', `JUnit 测试选择器无效：${name}。请使用“类名”或“类名#方法名”。`);
     return { className: name };
   }
   const derived = classFromJavaTestPath(reference.path);
   if (name) {
     if (!derived || !JAVA_METHOD_NAME.test(name)) {
-      coded('VERIFY_SELECTOR_INVALID', '无法确定 JUnit 测试类。请使用“类名”或“类名#方法名”，或把文件放在 src/test/java 下。');
+      fail('VERIFY_SELECTOR_INVALID', '无法确定 JUnit 测试类。请使用“类名”或“类名#方法名”，或把文件放在 src/test/java 下。');
     }
     return { className: derived, method: name };
   }
-  if (!derived) coded('VERIFY_SELECTOR_INVALID', '无法确定 JUnit 测试类。请使用“类名”或“类名#方法名”，或把文件放在 src/test/java 下。');
+  if (!derived) fail('VERIFY_SELECTOR_INVALID', '无法确定 JUnit 测试类。请使用“类名”或“类名#方法名”，或把文件放在 src/test/java 下。');
   return { className: derived };
 }
 
@@ -453,21 +448,21 @@ function pythonModule(filePath: string): string | null {
 
 function pytestSelector(reference: TestReference): PytestSelector {
   const module = pythonModule(reference.path);
-  if (!module) coded('VERIFY_SELECTOR_INVALID', '无法从 Python 测试路径确定模块；请使用只含字母、数字和下划线的 .py 路径。');
+  if (!module) fail('VERIFY_SELECTOR_INVALID', '无法从 Python 测试路径确定模块；请使用只含字母、数字和下划线的 .py 路径。');
   const name = reference.name?.trim();
   if (!name) return { classNames: [module] };
   const parts = name.split('::');
   if (parts.length > 2 || parts.some(part => !part.trim())) {
-    coded('VERIFY_SELECTOR_INVALID', `pytest 测试选择器无效：${name}。请使用“test_name”或“TestClass::test_name”。`);
+    fail('VERIFY_SELECTOR_INVALID', `pytest 测试选择器无效：${name}。请使用“test_name”或“TestClass::test_name”。`);
   }
   const method = parts.at(-1)!.trim();
   if (/\s/u.test(method)) {
-    coded('VERIFY_SELECTOR_INVALID', `pytest 测试选择器无效：${name}。测试函数名不能包含空白。`);
+    fail('VERIFY_SELECTOR_INVALID', `pytest 测试选择器无效：${name}。测试函数名不能包含空白。`);
   }
   if (parts.length === 2) {
     const className = parts[0]!.trim();
     if (!PYTHON_NAME.test(className)) {
-      coded('VERIFY_SELECTOR_INVALID', `pytest 测试类名无效：${className}。`);
+      fail('VERIFY_SELECTOR_INVALID', `pytest 测试类名无效：${className}。`);
     }
     return { classNames: [`${module}.${className}`], method };
   }
