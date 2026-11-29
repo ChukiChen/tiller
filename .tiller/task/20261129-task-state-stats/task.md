@@ -49,31 +49,58 @@
 
 ### 方案
 
-<!-- 写关键做法、接口与数据流；引用已有规格，不复制全文。 -->
+详细模块设计见 `.tiller/specs/modules/workflow/task-state-stats-design.md`。
+
+1. **纯分离任务记录（`src/flow-types.ts`、`src/flow-doc.ts`、`src/project-root.ts`、`src/task-worktrees.ts`、`src/flow-git.ts`、`src/pr.ts`）**：
+   - 新增 `TASK_STATE_FILE = 'state.json'` 与 `STATE_VERSION = 2`，移除 `MARKER_PREFIX`、`tiller-confirm:v1`、`tiller-verify:v1` 注释生成与解析。
+   - `task.md` 仅渲染 `# <标题>`、`## 需求` 及可选 `## 设计`；`state.json` 以 2 空格缩进按人读顺序保存顶层元信息与当前阶段、`stages[]` 环节验收矩阵，以及 `confirmations`/`verifications`/`review`/`closures` 明细。`preExisting` 仍保留在 `.tiller/local/<id>/pre-existing.json`。
+   - `confirm`/`verify`/`review`/`accept`/`reopen`/`plan attach` 只写 `state.json`（`writeTaskState`），绝不改写 `task.md`。
+   - `readTask` 同时校验 `state.json` 与 `task.md`；仅有旧 `task.md` 缺 `state.json` 报 `LEGACY_TASK_UNSUPPORTED`；列表扫描（`discoverTaskIds`/`resume`/`stats`/`doctor`/`plan status`）以 `state.json` 为准，静默跳过无 `state.json` 历史目录。
+   - `resolveTaskCheckout`、`commitTaskRecords`、`syncTaskRecordsToWorktrees`、`preserveTaskRecovery`、`proveTaskMerged` 与 `uncommittedTaskRecords` 统一覆盖 `.tiller/task/<id>/` 下的 `task.md` 与 `state.json`。
+2. **声明式 11 类任务环节矩阵（新增 `src/flow-stages.ts`，改造 `src/flow-check.ts`、`src/flow-verify.ts`、`src/flow.ts`）**：
+   - 定义 7 个标准环节原语（`requirements`/`design`/`cases`/`baseline-fail`/`verify`/`review`/`acceptance`）及唯一静态配置表 `STAGE_BLUEPRINTS[type][size]`，`start` 时实例化冻结进 `state.json`。
+   - 各环节维护 `status`（`pending`/`in_progress`/`passed`/`failed`/`invalidated`/`skipped`）、`attempts`、`updatedAt`、`completedAt`、`summary`、`evidence`；门禁统一按 `task.stages` 判断必需/可选，取代散落的 `codeType`/`requiresDesign` 硬编码。
+   - `check` 与 `resume` 保持只读，实时重算 `task.md` 正文摘要与代码树摘要，检出内容漂移并标出 `invalidated`，绝不盲信静态 `passed`；6 类非代码任务不强求单元测试，`operations` 允许无强制 CASE 直接核实 `--test`，`bugfix` 显式追踪 `baseline-fail`，`migration`（`standard`）要求 `review` 通过。
+3. **只读统计命令与续接增强（新增 `src/stats.ts`，扩展 `src/cli.ts`）**：
+   - 新增 `tiller stats [--type ...] [--size ...] [--stage ...] [--since YYYY-MM-DD] [--until YYYY-MM-DD] [--json] [--path ...]`，按需动态懒加载，扫描共享任务与活跃 worktree 的 `state.json`，输出 `total`、`matched`、`skippedLegacy`、`byType`、`bySize`、`byStage`、`stageHealth`（含 `firstPassRate` 与 `avgAttempts`）与 `tasks` 摘要。
+   - `tiller resume [id]` 直接返回实时核验后的 `stages` 环节状态列表，便于任务续接。
+4. **文档、受管资源与用例同步**：
+   - 同步更新 `.tiller/specs/design.md`、`.tiller/specs/decisions.md`、`.tiller/specs/modules/workflow/{requirements,design}.md`、`resources/` 与受管副本、`.tiller/project.json` 摘要、全局用例与全量测试，严格保持必读文档字符预算与版本 `0.5.0`。
 
 ### 失败处理
 
-<!-- 写失败、回滚与恢复方式。 -->
+- 显式读取无 `state.json` 的历史任务返回 `LEGACY_TASK_UNSUPPORTED`；`state.json` 损坏或字段非法返回 `INVALID_FLOW_TASK`，不静默回退旧注释解析也不覆盖原文件。
+- `start` 写入 `task.md` 或 `state.json` 任一步失败时回滚已建 worktree 与任务目录，primary 不留种子；`writeTaskState` 走原子文件写入且只刷新已有记录副本的兄弟 worktree。
+- `tiller stats` 收到非法 `--type`/`--size`/`--stage`/`--since`/`--until` 参数返回 `INVALID_ARGUMENT`；列表扫描遇到单个无 `state.json` 历史目录静默计入 `skippedLegacy`，不阻断整体统计。
+- `state.json` 与 `task.md` 均执行 `recordSafety` 扫描，发现密钥、token 或本机绝对路径立即阻断写入与自检。
 
 ### 取舍
 
-<!-- 写备选方案与选择理由；没有备选时说明原因。 -->
+- **纯分离 `state.json` + 去除 `task.md` 底部渲染（放弃单向双写渲染）**：`task.md` 定稿后在 `confirm`/`verify`/`review`/`accept` 期间完全冻结不动，彻底消除双文件 diff 噪点与同步问题；人读状态可直接看易读 `state.json`、`tiller resume`/`check`/`stats` 或 `tiller pr` 五段正文。
+- **不兼容旧注释格式（放弃双解析器兼容）**：0.5.0 阶段卸掉历史注释解析包袱，大幅精简 `flow-doc.ts`，列表扫描安全跳过历史目录即可。
+- **纯声明式配置表 + 7 个既有原语（放弃重型阶段状态机与阶段命令）**：满足全部 11 种任务类型的差异化门禁与统计需求，同时不新增阶段切换命令或额外默认人工确认节点。
+- **本期延后 AI 耗时统计**：先稳固 `state.json` 与环节矩阵地基，后续需要时再独立扩展 `timing` 字段。
 
 ### 影响与风险
 
-<!-- 写受影响范围、兼容性和风险缓解。 -->
+- 受影响范围覆盖 `src` 核心工作流/交付/自检/CLI、受管文档与摘要、`specs`/`decisions`/`cases` 与大量直接读取 `task.md` 注释的既有测试。
+- 主要风险：1) 存量测试大量依赖 `<!-- tiller-task:v1 -->` 与 `task.md` 底部确认/验证文本，需系统性迁移至 `state.json` 契约并保证断言强度不下降；2) `resolveTaskCheckout`/`proveTaskMerged`/`uncommittedTaskRecords`/`syncTaskRecordsToWorktrees` 遗漏 `state.json` 会导致双文件不同步或漏检，通过全量集成/E2E/package smoke 回归缓解；3) 受管文档改动需同步 `resources/`、副本与 `.tiller/project.json` 摘要并守住 7000–8000 字符预算。
 
 ### 验证入口
 
-<!-- 写可重跑的短测试入口；不塞长命令菜谱。 -->
+- `npm run lint && npm run typecheck && npm run build`
+- `node --test test/task-state-stats.test.mjs test/flow-cli.test.mjs test/flow-hardening.test.mjs test/rules.test.mjs`
+- `npm test && npm run test:package`
 
 ## 确认
 
 | 部分 | 确认人 | 时间 | 短提交 | 原话 |
 | --- | --- | --- | --- | --- |
 | 需求 | ChukiChen | 2026-11-29T04:18:16.938Z | 72236b635d8c | 确认需求 |
+| 设计 | ChukiChen | 2026-11-29T04:20:55.477Z | e387faa44248 | 确认 |
 
 <!-- tiller-confirm:v1 {"gate":"requirements","object":"需求正文（目标、范围与验收条件）","subject":"70bbc35365bbe5ad40ccf78a48eae629581446c2a983e1c57b11d22d790c6563","commit":"72236b635d8c77c65db7bc705b7c1c2367f24940","by":"ChukiChen","quote":"确认需求","at":"2026-11-29T04:18:16.938Z"} -->
+<!-- tiller-confirm:v1 {"gate":"design","object":"设计正文","subject":"fe755fd2776beb14f151ce5f97a4a85c906a99dc85452a21423ce5ab2786b6a7","commit":"e387faa44248c551720bfaa9bb3b2be5ddd65ff5","by":"ChukiChen","quote":"确认","at":"2026-11-29T04:20:55.477Z"} -->
 
 ## 验证
 
