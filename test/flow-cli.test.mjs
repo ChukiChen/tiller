@@ -312,8 +312,12 @@ test('CASE-204 confirmations render a compact table with a complete machine side
   success(cli(root, 'start', id, '--title', 'Compact confirmation', '--requirement', 'Keep confirmations readable.',
     '--criterion', 'AC-1=Confirmation remains valid', '--size', 'small', '--target', 'src'));
   const confirmed = success(confirmTask(root, id, 'requirements', '--quote', '确认 | 范围'));
+  const doc = read(root, task(root, id));
+  assert.doesNotMatch(doc, /^\| 部分 \| 确认人 \|/mu);
+  assert.doesNotMatch(doc, /<!-- tiller-confirm:v1/u);
   const state = JSON.parse(read(taskRecordRoot(root, id), `.tiller/task/${id}/state.json`));
   const [record] = state.confirmations;
+  assert.equal(state.stages.find(item => item.id === 'requirements').status, 'passed');
   assert.deepEqual({
     gate: record.gate, object: record.object, subject: record.subject, commit: record.commit,
     by: record.by, quote: record.quote, at: record.at,
@@ -372,7 +376,10 @@ test('CASE-064 historical task text and criteria remain readable', async t => {
   ].join('\n'));
   const rejected = failure(cli(root, 'resume', id));
   assert.equal(rejected.error.code, 'LEGACY_TASK_UNSUPPORTED');
+  assert.match(rejected.error.message, /state\.json/u);
+  assert.equal(failure(cli(root, 'check', id)).error.code, 'LEGACY_TASK_UNSUPPORTED');
   assert.deepEqual(success(cli(root, 'resume')).tasks, []);
+  assert.equal(success(cli(root, 'stats')).skippedLegacy, 1);
 });
 
 test('CASE-061 plan confirmation records a confirmer without a quote', async t => {
