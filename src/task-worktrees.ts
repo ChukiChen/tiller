@@ -344,35 +344,12 @@ export function managementWorktreePath(primaryRoot: string, state: TaskWorktreeS
   return path.resolve(primaryRoot, ...entry.path.split('/'));
 }
 
-/** Relative management worktree path within the primary checkout. */
-export function managementWorktreeRelative(state: TaskWorktreeState): string {
-  const entry = state.worktrees.find(item => item.repository === 'management') ?? state.worktrees[0];
-  if (!entry) fail('WORKTREE_TASK_SYNC_FAILED', `任务 ${state.id} 没有可用的 worktree 可写入任务记录。`);
-  return entry.path;
-}
-
-/**
- * Propagate task records from the management worktree into sibling task worktrees.
- * Source of truth is the management worktree (not primary); project mode is a no-op after the initial write.
- */
-export async function syncTaskRecordsToWorktrees(rootInput: string, state: TaskWorktreeState): Promise<void> {
+/** Resolve the single management task worktree path from worktrees.json (never business repositories). */
+export async function taskManagementWorktreePath(rootInput: string, id: string): Promise<string | null> {
   const root = path.resolve(rootInput);
-  const relative = relativePath('.tiller/task', state.id);
-  const sourceRoot = managementWorktreePath(root, state);
-  const source = await assertSafePath(sourceRoot, relative);
-  const stat = await lstat(source);
-  if (!stat.isDirectory()) fail('WORKTREE_TASK_SYNC_FAILED', `任务记录不是目录：\`${relative}\`。`);
-  const sourceRelative = managementWorktreeRelative(state);
-  try {
-    for (const entry of state.worktrees) {
-      if (entry.path === sourceRelative) continue;
-      const target = await assertSafePath(root, entry.path);
-      await copyTaskDirectory(sourceRoot, target, relative);
-    }
-  } catch (error) {
-    if ((error as { code?: string }).code === 'WORKTREE_TASK_SYNC_FAILED') throw error;
-    fail('WORKTREE_TASK_SYNC_FAILED', `任务记录同步到 worktree 失败：${(error as Error).message}`);
-  }
+  const loaded = await readState(root, id);
+  if (!loaded.state || !loaded.state.worktrees.length) return null;
+  return managementWorktreePath(root, loaded.state);
 }
 
 export async function taskWorktreePaths(rootInput: string, id: string): Promise<string[]> {

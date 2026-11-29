@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join, sep } from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
 import test from 'node:test';
+import { resolveTaskCheckout } from '../dist/project-root.js';
 import { cli, cliPath, confirmTask, failure, fixture, initializedFixture, put, spawnCaptured, success, taskRecordRoot} from './helpers.mjs';
 import { startPlatformMock } from './platform-api-mock.mjs';
 
@@ -553,4 +554,65 @@ test('CASE-200 start failures leave no task record or partially created worktree
   assert.equal(JSON.parse(noGit.stdout).error.code, 'GIT_UNAVAILABLE');
   assert.equal(existsSync(join(taskRecordRoot(projectRoot, noGitId), `.tiller/task/${noGitId}/task.md`)), false);
   assert.equal(existsSync(join(projectRoot, worktreePath(noGitId))), false);
+});
+
+test('CASE-381 workspace start 仅在管理仓 worktree 创建任务记录且不污染业务仓', async t => {
+  const root = workspace(t);
+  const id = '20261129-ws-single-record';
+  startTask(root, id, ['--type', 'feature', '--slug', 'single-record']);
+  const management = join(root, worktreePath(id, 'management'));
+  assert.equal(existsSync(join(root, `.tiller/task/${id}`)), false);
+  assert.equal(existsSync(join(management, `.tiller/task/${id}/task.md`)), true);
+  assert.equal(existsSync(join(management, `.tiller/task/${id}/state.json`)), true);
+
+  for (const repo of ['repositories/service-a', 'repositories/service-b']) {
+    const repoWorktree = join(root, worktreePath(id, repo));
+    assert.equal(existsSync(join(repoWorktree, `.tiller/task/${id}`)), false, `${repo} must not receive task records`);
+    assert.equal(git(repoWorktree, 'status', '--porcelain'), '', `${repo} worktree must remain clean`);
+  }
+});
+
+test('CASE-382 workspace 状态写操作仅刷新管理仓 worktree 不向业务仓同步 state.json', async t => {
+  const root = workspace(t);
+  const id = '20261129-ws-state-only-mgmt';
+  startTask(root, id, ['--type', 'feature', '--slug', 'state-only-mgmt']);
+  const management = join(root, worktreePath(id, 'management'));
+  const serviceA = join(root, worktreePath(id, 'repositories/service-a'));
+  const serviceB = join(root, worktreePath(id, 'repositories/service-b'));
+  const sentinel = '{"sentinel":"stale"}\n';
+  put(serviceA, `.tiller/task/${id}/state.json`, sentinel);
+
+  success(confirmTask(management, id, 'requirements'));
+  const managementState = JSON.parse(readFileSync(join(management, `.tiller/task/${id}/state.json`), 'utf8'));
+  assert.equal(managementState.confirmations.some(item => item.gate === 'requirements'), true);
+  assert.equal(readFileSync(join(serviceA, `.tiller/task/${id}/state.json`), 'utf8'), sentinel,
+    'business repo stray state.json must not be overwritten');
+  assert.equal(existsSync(join(serviceB, `.tiller/task/${id}/state.json`)), false,
+    'business repo without state.json must remain untouched');
+});
+
+test('CASE-383 workspace 业务仓 worktree 目录内执行命令稳定解析回管理仓 worktree', async t => {
+  const root = workspace(t);
+  const id = '20261129-ws-resolve-mgmt';
+  startTask(root, id, ['--type', 'feature', '--slug', 'resolve-mgmt']);
+  const management = join(root, worktreePath(id, 'management'));
+  const serviceA = join(root, worktreePath(id, 'repositories/service-a'));
+  const nested = join(serviceA, 'src', 'sub');
+  mkdirSync(nested, { recursive: true });
+  put(serviceA, `.tiller/task/${id}/task.md`, '# STRAY BUSINESS RECORD\n');
+
+  const fromRepo = await resolveTaskCheckout(serviceA, id);
+  assert.equal(realpathSync.native(fromRepo.primary), realpathSync.native(root));
+  assert.equal(realpathSync.native(fromRepo.taskRoot), realpathSync.native(management));
+
+  const fromNested = await resolveTaskCheckout(nested, id);
+  assert.equal(realpathSync.native(fromNested.taskRoot), realpathSync.native(management));
+
+  const resumed = success(cli(nested, 'resume', id));
+  assert.equal(resumed.id, id);
+  assert.equal(resumed.title, `Task ${id}`);
+
+  rmSync(join(root, taskLocalPath(id, 'worktrees.json')), { force: true });
+  const fallback = await resolveTaskCheckout(nested, id);
+  assert.equal(realpathSync.native(fallback.taskRoot), realpathSync.native(management));
 });

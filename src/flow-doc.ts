@@ -9,7 +9,7 @@ import { stageRequired } from './flow-stages.js';
 import { resolveProjectRoot, resolveTaskCheckout } from './project-root.js';
 import { validateTaskId } from './task-id.js';
 import {
-  taskLocalRoot, taskRecoveryRecordPath, taskRecoveryStatePath, taskWorktreePaths,
+  taskLocalRoot, taskManagementWorktreePath, taskRecoveryRecordPath, taskRecoveryStatePath,
 } from './task-worktrees.js';
 import {
   CODE_TYPES, CONFIRMATION_GATES, CONFIRMATION_OBJECTS, DEFAULT_TYPE, FLOW_STAGES, HISTORICAL_TASK_DIRECTORY,
@@ -698,7 +698,7 @@ export function renderTaskState(
   return `${JSON.stringify(state, null, 2)}\n`;
 }
 
-/** Write ONLY `state.json` (never mutating `task.md`) and mirror to sibling worktrees that already have it. */
+/** Write ONLY `state.json` (never mutating `task.md`) and mirror to the management worktree or existing primary copy. */
 export async function writeTaskState(
   root: string,
   id: string,
@@ -710,7 +710,9 @@ export async function writeTaskState(
   if (preExisting) await writePreExisting(primary, id, preExisting);
   const relative = taskStatePath(id);
   if (before !== after) await applyChanges(root, [{ path: relative, before, after }]);
-  const targets = new Set(await taskWorktreePaths(primary, id));
+  const targets = new Set<string>();
+  const management = await taskManagementWorktreePath(primary, id);
+  if (management) targets.add(management);
   if (path.resolve(root) === path.resolve(primary)) targets.add(primary);
   else if (await readTextIfExists(primary, relative) !== null) targets.add(primary);
   for (const target of targets) {
